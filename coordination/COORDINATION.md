@@ -23,27 +23,6 @@
 
 ## 协调者裁决（2026-12-12 14:50，REQUESTS.md 两项）
 
-1. Workflow 公共词汇：parallel 为汇聚标记节点（PRD D7/D8），join 模式 all/any/quorum 写在 parallel 节点 config；search/fetch/publish 等能力一律按名引用注册表（WF T04 registry），spec 内不内嵌实现；目标 API 名定为 ，checkpoint_store 协议由 Workflow 泳道 T08 定义并导出。
-2. 审批续跑： 为公共类型，Core 泳道在 C11/C12 实现并从  顶层与  导出；字段沿用 Examples 现形态 requests / validated_args / pause_token / resume。
-3. 测试命令统一：dev 依赖在 optional-dependencies，真实测试用 
-=============================== warnings summary ===============================
-.venv/lib/python3.15/site-packages/_pytest/config/__init__.py:1810
-  /data/disk/loom/.venv/lib/python3.15/site-packages/_pytest/config/__init__.py:1810: PytestConfigWarning: No files were found in testpaths; consider removing or adjusting your testpaths configuration. Searching recursively from the current directory instead.
-    self.args, self.args_source = self._decide_args(
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-1 warning in 0.01s；裸 ============================= test session starts ==============================
-platform linux -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
-rootdir: /data/disk/loom
-configfile: pyproject.toml
-plugins: asyncio-1.5.0
-asyncio: mode=Mode.AUTO, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
-collected 0 items
-
-=============================== warnings summary ===============================
-.venv/lib/python3.15/site-packages/_pytest/config/__init__.py:1810
-  /data/disk/loom/.venv/lib/python3.15/site-packages/_pytest/config/__init__.py:1810: PytestConfigWarning: No files were found in testpaths; consider removing or adjusting your testpaths configuration. Searching recursively from the current directory instead.
-    self.args, self.args_source = self._decide_args(
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-============================== 1 warning in 0.01s ============================== 会落到系统 pytest 并误报缺包。uv.lock 提交入仓。
+1. Workflow 公共词汇：parallel 为汇聚标记节点（PRD D7/D8），join 模式 all/any/quorum 写在 parallel 节点 config；search/fetch/publish 等能力一律按名引用注册表（WF T04 registry），spec 内不内嵌实现；目标 API 名定为 Workflow.run(..., checkpoint_store=...)，checkpoint_store 协议由 Workflow 泳道 T08 定义并导出。
+2. 审批续跑：DeferredToolRequests 为公共类型，Core 泳道在 C11/C12 实现并从 loom 顶层与 loom.core 导出；字段沿用 Examples 现形态 requests / validated_args / pause_token / resume。
+3. 测试命令统一：dev 依赖在 optional-dependencies，真实测试用 UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q；裸 uv run pytest 会落到系统 pytest 并误报缺包。uv.lock 提交入仓。
