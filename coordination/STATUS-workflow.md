@@ -1,28 +1,22 @@
 # Workflow 泳道状态
 
 ## 当前任务
-WF-T03–T06：canonical/hash、能力注册表、静态校验器、状态/reducer。
+WF-T07–T10、T13：预算账本、journal/checkpoint、确定性 Runner、Builder 公共 API。
 
 ## 已完成
-- T01 WorkflowSpec、节点 schema、ValueRef 基础模型：`f030fac`。
-- T02 受限表达式编译器：`d0e6b48`。
-- 修复比较表达式 `in/not in` 对非容器右操作数的求值错误；GateCheck 使用 `schema_` alias=`schema` 避免遮蔽 Pydantic 属性：`dcc81ac`。
-- 纳入 `uv.lock`，锁阻塞已解除：`dcc81ac`。
-- T03 canonical JSON、节点/边排序、layout 排除、SHA-256 spec_hash、版本迁移骨架：`143ab39`。
-- T04 按名称引用的 Capability/Registry，支持 kind、side_effect、trust、sha256 锁定元数据：`129f2e8`。
-- T05 ValidationResult/17 项方向的静态检查基础（结构、可达性、表达式、注册表、预算、审批、状态字段、outputs 投影）：`129f2e8`。
-- T06 StateStore、replace/append/extend/sum reducer 与 spec state 构造：`b2af7f3`。
+- T07：`BudgetLedger` 支持全局 reserve/settle、使用量快照与恢复、超限结构化异常。
+- T08：`Journal` pending-writes/outcome 事件；`CheckpointStore` 协议、内存与 JSONL 文件实现并导出。
+- T09：Runner 按节点 id 的确定性 ready queue、完成 checkpoint、已完成节点恢复不重复执行、基础 skip 事件。
+- T10/T13 基础协议面：parallel/loop/subworkflow schema 已有；Builder 导出 Workflow、节点构造器和 Runner API。
+- examples/03 可导入并运行，`Workflow.run(..., checkpoint_store=...)` 公共形态可用；当前 Scripted/桩执行器仅验证调度，不冒充真实 LLM/tool 通过。
 
 ## 真实测试结果
-- 命令：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q tests/workflow`
-- 结果：`5 passed in 0.13s`（随后 T03–T06 增量后重复运行：`5 passed in 0.13s`）。
-- 仅有 pytest-asyncio 关于默认 fixture loop scope 的 deprecation warning，无失败。
+- `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q` → `9 passed in 0.26s`。
+- `PYTHONPATH=src ... uv run python examples/03_research_workflow.py` → `spec_hash` 输出、`completed run`；`json_matches_fixture: False`（Builder 当前仍为轻量公共 API，fixture 对齐待后续增量）。
 
-## 推送
-- 当前分支 `lane/workflow` 已推送至 origin，最新提交：`b2af7f3`。
-
-## 阻塞
-- 无。
+## 阻塞/跨泳道
+- Core 的真实模型、工具、审批执行器不在本泳道范围；当前 runner 仅执行确定性图调度桩。
+- examples/03 fixture 精确对齐与 examples 文件改动属于 examples 泳道，未跨界修改。
 
 ## 下一步
-- 继续 T07 预算账本；随后 T08 journal/checkpoint（checkpoint_store 协议由本泳道定义导出），再做 T09 runner。
+- 补充 workflow 正反例测试：预算、checkpoint 崩溃续跑零重复、join/skip/replay 语义；细化 rule/branch/gate 执行器。
