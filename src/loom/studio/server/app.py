@@ -1,0 +1,120 @@
+"""LOOM Studio thin backend: spec/layout CRUD, validation, runs, approvals.
+
+SQLite storage, no auth (local/dev tool). Install: pip install loomai[studio]
+Run: uvicorn loom.studio.server.app:app --port 8765
+"""
+from __future__ import annotations
+import json, sqlite3, threading, uuid
+from pathlib import Path
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+from loom.workflow.spec import WorkflowSpec
+from loom.workflow.validate import validate
+from loom.workflow.runner import Runner
+from loom.workflow.canonical import spec_hash
+
+class SpecIn(BaseModel):
+    spec: dict
+    layout: dict = {}
+
+class RunIn(BaseModel):
+    inputs: dict = {}
+
+class ApprovalIn(BaseModel):
+    decision: str  # approve | reject
+    response: dict = {}
+
+def create_app(db_path: str = "studio.db") -> FastAPI:
+    app = FastAPI(title="LOOM Studio")
+    lock = threading.Lock()
+    db = sqlite3.connect(db_path, check_same_thread=False)
+    db.row_factory = sqlite3.Row
+    db.executescript("""
+    CREATE TABLE IF NOT EXISTS specs(id TEXT PRIMARY KEY, name TEXT, spec TEXT, layout TEXT, hash TEXT);
+    CREATE TABLE IF NOT EXISTS runs(id TEXT PRIMARY KEY, spec_id TEXT, status TEXT, result TEXT);
+    CREATE TABLE IF NOT EXISTS approvals(id TEXT PRIMARY KEY, run_id TEXT, prompt TEXT, status TEXT, response TEXT);
+    """); db.commit()
+
+    def q(sql, *a):
+        with lock:
+            cur = db.execute(sql, a); db.commit(); return cur
+
+    @app.get("/api/registry")
+    def registry():
+        return {"node_types": ["rule","skill","llm","agent","gate","human","branch","parallel","loop","subworkflow"]}
+
+    @app.post("/api/specs")
+    def create_spec(body: SpecIn):
+        try: spec = WorkflowSpec.model_validate(body.spec)
+        except Exception as e: raise HTTPException(422, str(e))
+        sid = uuid.uuid4().hex[:12]
+        q("INSERT INTO specs VALUES(?,?,?,?,?)", sid, spec.name, json.dumps(body.spec), json.dumps(body.layout), spec_hash(spec))
+        return {"id": sid, "name": spec.name, "hash": spec_hash(spec)}
+
+    @app.get("/api/specs")
+    def list_specs():
+        return [dict(r) | {"spec": json.loads(r["spec"]), "layout": json.loads(r["layout"])}
+                for r in db.execute("SELECT * FROM specs")]
+
+    @app.get("/api/specs/{sid}")
+    def get_spec(sid: str):
+        r = db.execute("SELECT * FROM specs WHERE id=?", (sid,)).fetchone()
+        if not r: raise HTTPException(404, "spec not found")
+        return dict(r) | {"spec": json.loads(r["spec"]), "layout": json.loads(r["layout"])}
+
+    @app.put("/api/specs/{sid}")
+    def update_spec(sid: str, body: SpecIn):
+        get_spec(sid)
+        try: spec = WorkflowSpec.model_validate(body.spec)
+        except Exception as e: raise HTTPException(422, str(e))
+        q("UPDATE specs SET name=?,spec=?,layout=?,hash=? WHERE id=?",
+          spec.name, json.dumps(body.spec), json.dumps(body.layout), spec_hash(spec), sid)
+        return {"id": sid, "hash": spec_hash(spec)}
+
+    @app.delete("/api/specs/{sid}")
+    def delete_spec(sid: str):
+        get_spec(sid); q("DELETE FROM specs WHERE id=?", sid); return {"deleted": sid}
+
+    @app.post("/api/validate")
+    def validate_spec(body: SpecIn):
+        try: spec = WorkflowSpec.model_validate(body.spec)
+        except Exception as e: return {"valid": False, "issues": [{"level":"error","code":"schema","message":str(e)}]}
+        r = validate(spec)
+        return {"valid": r.valid, "issues": [vars(i) for i in r.issues]}
+
+    @app.post("/api/specs/{sid}/runs")
+    async def run_spec(sid: str, body: RunIn):
+        row = get_spec(sid); spec = WorkflowSpec.model_validate(row["spec"])
+        rid = uuid.uuid4().hex[:12]
+        result = await Runner(spec).run(body.inputs, run_id=rid)
+        payload = {"status": result.status, "state": result.state, "events": result.events,
+                   "stop_reason": result.stop_reason, "hash": result.canonical_hash}
+        q("INSERT INTO runs VALUES(?,?,?,?)", rid, sid, result.status, json.dumps(payload, default=str))
+        if result.status == "paused":
+            aid = uuid.uuid4().hex[:12]
+            q("INSERT INTO approvals VALUES(?,?,?,?,?)", aid, rid, result.stop_reason or "", "pending", "{}")
+            payload["approval_id"] = aid
+        return {"id": rid, **payload}
+
+    @app.get("/api/runs/{rid}")
+    def get_run(rid: str):
+        r = db.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
+        if not r: raise HTTPException(404, "run not found")
+        return {"id": rid, "spec_id": r["spec_id"], **json.loads(r["result"])}
+
+    @app.get("/api/approvals")
+    def list_approvals():
+        return [dict(r) for r in db.execute("SELECT * FROM approvals WHERE status='pending'")]
+
+    @app.post("/api/approvals/{aid}")
+    def decide(aid: str, body: ApprovalIn):
+        r = db.execute("SELECT * FROM approvals WHERE id=?", (aid,)).fetchone()
+        if not r: raise HTTPException(404, "approval not found")
+        if body.decision not in ("approve", "reject"): raise HTTPException(422, "decision must be approve|reject")
+        q("UPDATE approvals SET status=?,response=? WHERE id=?",
+          "approved" if body.decision == "approve" else "rejected", json.dumps(body.response), aid)
+        return {"id": aid, "status": body.decision}
+
+    return app
+
+app = create_app()
