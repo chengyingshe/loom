@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#FAFAF7"/>
+  <g fill="#171746">
+    <rect x="370" y="175" width="74" height="391" rx="37"/>
+    <rect x="475" y="175" width="74" height="391" rx="37"/>
+    <rect x="580" y="175" width="74" height="391" rx="37"/>
+  </g>
+  <path d="M 282 370 C 360 255, 455 255, 512 370 C 570 485, 665 485, 742 370"
+        fill="none" stroke="#F95032" stroke-width="60" stroke-linecap="round"/>
+  <rect x="475" y="280" width="74" height="180" rx="14" fill="#171746"/>
+  <text x="512" y="845" text-anchor="middle" font-family="Helvetica, Arial, sans-serif"
+        font-size="150" font-weight="700" letter-spacing="32" fill="#171746">LOOM</text>
+</svg>

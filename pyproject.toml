@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "loomai"
+version = "0.0.1"
+description = "LOOM — minimal extensible agent runtime. Weave agents into workflows: tiny core, orchestration, harness presets, MCP/Skills, visual studio. Replayable, gated, budgeted."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [{ name = "Maxime SHE" }]
+dependencies = ["pydantic>=2.5"]
+
+[project.optional-dependencies]
+openai = ["httpx>=0.27"]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5", "pyright>=1.1"]
+
+[project.urls]
+Homepage = "https://github.com/chengyingshe/loom"
+Repository = "https://github.com/chengyingshe/loom"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/loom"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
