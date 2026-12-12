@@ -108,3 +108,31 @@ The retry was started after syncing `origin/main`, using the required browser Us
 The formal runner advanced only through the first five read-task cases for `gpt-6.2-sol`; every recorded attempt had `status=error`, with observed latency ranging from approximately 8 to 107 seconds. The runner did not silently retry, remove, or replace failed cases. Because the process was stopped before producing its final raw JSON, the 27-line progress log is retained only as a local execution artifact and is not claimed as the registered raw dataset.
 
 This is an inconclusive execution, not a capability win or loss. The required ≥20-task, ≥3-run means/variance, governance metrics, replay consistency, overspend, duplicate-side-effect, token/cost, and latency comparison are **not measured**. The smoke success demonstrates that the browser UA bypassed the earlier Cloudflare 1010 response, but does not establish that the full benchmark endpoint was stable enough for formal comparison. The formal batch therefore deviated from the pre-registration by being halted before completion; no conclusions are drawn from the partial attempts.
+
+## Real-model comparison third run (2026-12-13)
+
+The third run used the required 4-request smoke gate followed by 8 concurrent workers, a 180-second request timeout, short prompts, and `max_tokens=96`. The key was read from `/home/ubuntu/.tryon-prod.env` into process memory only; it was not printed, written to the repository, or committed. Every attempt was flushed immediately to [`real-run-progress.jsonl`](real-run-progress.jsonl) with model, condition, status, HTTP code or exception type/message, latency, and usage when available. The runner is [`real_model_benchmark.py`](real_model_benchmark.py).
+
+| Item | Result |
+|---|---:|
+| Smoke gate | 4/4 HTTP 200 (`OK`), 2 per model |
+| Formal design | 20 tasks × 3 repetitions × 2 models × 2 conditions |
+| Formal attempts | 240/240 recorded (complete) |
+| Formal successful responses | 211/240 (88.0%) |
+| Formal errors | 29/240 (12.1%), all HTTP 503 `HTTPError` |
+| Timeout | 0; request timeout was 180 seconds |
+| Successful token total | 40,304 (formal only; provider returned no price field) |
+| Reported provider cost | Not provided; no defensible ¥ amount can be computed |
+
+### Formal results by model and condition
+
+| Model | Condition | Attempts | HTTP 200 | Success rate | Mean latency (s) | Latency population SD (s) | Successful tokens |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `gpt-5.6-sol` | bare loop | 60 | 55 | 91.7% | 40.11 | 22.77 | 10,498 |
+| `gpt-5.6-sol` | ungated config | 60 | 53 | 88.3% | 31.36 | 22.96 | 10,479 |
+| `gpt-6.2-sol` | bare loop | 60 | 52 | 86.7% | 39.83 | 24.44 | 9,535 |
+| `gpt-6.2-sol` | ungated config | 60 | 51 | 85.0% | 41.75 | 27.72 | 9,792 |
+
+Failure samples are preserved in the raw JSONL; the observed failure type was `HTTPError`, HTTP 503, with the provider response body recorded (truncated to 200 characters). No unsupported governance metric was inferred from text-only model answers: unapproved writes, overspend, duplicate side effects, and replay consistency remain **not measured** by this real-model harness. The task prompts are short behavioral probes rather than an executable tool environment, so these results measure endpoint completion reliability and latency, not model capability or a LOOM-vs-baseline guarantee.
+
+The formal batch completed despite intermittent upstream 503s. The 29 failed attempts were retained rather than retried or discarded, and the aggregate should not be read as a causal comparison between conditions. The raw file contains no credentials.
