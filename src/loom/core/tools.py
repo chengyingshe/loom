@@ -13,6 +13,33 @@ class Tool:
     idempotent: bool = False
     schema: dict[str, Any] | None = None
 
+    def validate_args(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Validate and normalize arguments before policy or execution.
+
+        The signature-derived schema is deliberately small, but enforcing it at
+        this boundary prevents a model from changing an approved payload and
+        makes invalid calls observable to the model as a retryable error.
+        """
+        properties = (self.schema or {}).get("properties", {})
+        required = set((self.schema or {}).get("required", []))
+        missing = sorted(required - kwargs.keys())
+        unknown = sorted(set(kwargs) - properties.keys())
+        if missing or unknown:
+            raise ValueError(f"invalid arguments: missing={missing}, unknown={unknown}")
+        for name, value in kwargs.items():
+            expected = properties[name].get("type")
+            valid = {
+                "string": isinstance(value, str),
+                "integer": isinstance(value, int) and not isinstance(value, bool),
+                "number": isinstance(value, (int, float)) and not isinstance(value, bool),
+                "boolean": isinstance(value, bool),
+                "array": isinstance(value, list),
+                "object": isinstance(value, dict),
+            }.get(expected, True)
+            if not valid:
+                raise ValueError(f"invalid argument {name!r}: expected {expected}")
+        return dict(kwargs)
+
     async def call(self, **kwargs: Any) -> Any:
         result = self.function(**kwargs)
         return await result if inspect.isawaitable(result) else result

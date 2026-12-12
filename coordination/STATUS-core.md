@@ -1,18 +1,24 @@
 # Core lane status
 
 ## Current task
-Studio AST importer implemented on `lane/core` (ST-00 item 1 only).
+P0 completeness audit and hardening on `lane/core`.
 
 ## Completed
-- Added `loom.studio.importer`: static Python AST importer that never imports or executes user code.
-- Recognizes LOOM Builder workflow/state/node/edge declarations, common tool/agent/LLM calls, conditionals, and loops.
-- Unknown code degrades to explicitly marked opaque `rule` nodes with source and import-report warnings.
-- Added import report findings, recognized items, opaque nodes, confirmation prompts, file helper, and `python -m loom.studio.importer` CLI.
-- Added `tests/studio/test_importer.py` covering Builder recovery, common patterns, opaque fallback, and syntax errors.
+- Added `coordination/P0-AUDIT.md`, a requirement-by-requirement CORE-1..9 and WF-1..9 audit with evidence tests and explicit partial/unsupported gaps.
+- Added tool argument validation before policy/execution; invalid model calls are fed back as structured `ModelRetry` messages.
+- Added typed agent/turn/message/tool event emission with monotonic sequence numbers while preserving the existing event compatibility view.
+- Added focused P0 hardening tests for retryable invalid arguments and event stream completeness.
 
 ## Verification
-- `uv run pytest tests/studio -q`: **4 passed** (pytest-asyncio deprecation warning only).
-- `uv run pytest -q`: **60 passed** (pytest-asyncio deprecation warning only).
+- `uv run pytest -q`: **62 passed** (pytest-asyncio deprecation warning only).
+- `uv run python examples/01_hello_agent.py`: **exit 0**.
+- `uv run python examples/02_approval_agent.py`: **exit 0**.
+- `uv run python examples/03_research_workflow.py`: **exit 0**; `json_matches_fixture: True`, expected paused human checkpoint.
+- Plain `python3 examples/01..03` was also attempted but fails outside the project environment with `ModuleNotFoundError: loom`; `uv run python` is the authoritative project-environment run.
+
+## Remaining P0 gaps
+- Core steering/follow-up queues, write barriers, prepare finalization, full journal/fork/deferred cross-process signatures, structured-output retries, AG-UI mapping, and real provider streaming evidence remain partial or unimplemented.
+- Workflow's full 17-check validator, strict dataflow/ValueRef/reducer/frame semantics, gate retry/timeout/cancellation, and budget allocation/aggregation remain partial.
 
 ## Scope note
-This round modifies only `src/loom/studio/`, `tests/studio/`, and this status file. Export, server, web, and example work remain intentionally untouched.
+This round modifies only `src/loom/core/`, `tests/core/`, and this status file, plus the previously committed audit table in `coordination/`.

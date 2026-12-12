@@ -17,6 +17,9 @@ class ModelEvent:
     input_tokens: int = 0
     output_tokens: int = 0
     cost: float = 0.0
+    # Providers may emit a structured output candidate; validation/retry is
+    # intentionally kept at the loop boundary rather than in adapters.
+    output: Any = None
 
 class Model(Protocol):
     def complete(self, request: ModelRequest) -> AsyncIterator[ModelEvent]: ...
