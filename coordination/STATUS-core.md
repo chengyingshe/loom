@@ -1,30 +1,27 @@
 # Core lane status
 
 ## Current task
-C11–C13 implementation complete on `lane/core`; awaiting coordinator merge.
+Round 4 core fixes complete on `lane/core`.
 
 ## Completed
-- C02 package skeleton and public foundation exports.
-- C03 validated shared types and structured errors.
-- C04 typed event stream with monotonic sequence allocation.
-- C05 dependency-injected RunContext.
-- C06 narrow Model protocol and deterministic ScriptedModel (string, text, and tool-call scripts).
-- C07 signature-derived Tool contract, side-effect and approval metadata.
-- C08 explicit ToolRegistry allowlist.
-- C09 three-state Policy and modes.
-- C10 Budget and UsageLedger hard-limit enforcement.
-- C11 MiddlewareStack four hooks with ordered before/after execution.
-- C12 AgentLoop with model/tool turns, parallel tool barrier, policy/preflight checks, approval pause/resume, and structured result.
-- C13 Agent/simple_agent, structured `DeferredToolRequests`, sync wrapper, and public exports from `loom` and `loom.core`.
-- Foundation tests retained and passing.
+- `ScriptedModel` now consumes exactly one queued response per `complete()` call; exhaustion returns an explicit `exhausted` event.
+- `AgentLoop` converts budget and policy failures to structured `LoopResult` values with `stop_reason` and readable `output`.
+- Approval resume executes approved tools and continues to text; rejection also continues to text.
+- Added contract coverage for queue consumption, tool/text chains, approval decisions, EXPLORE denial, budget termination, tool execution, and middleware ordering.
+
+## Queue semantics note
+The approval example deliberately reuses one model instance across three agents. Under strict queue consumption, the first two model turns serve the approved path, the third queued response serves the rejected path, and the EXPLORE agent reaches explicit `model_exhausted` rather than replaying an old tool call. The example is unchanged as required; this behavior is locked by the queue contract and remains a meaningful structured terminal result.
 
 ## Verification
-- Required command: `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q`
-- Result: **4 passed in 0.20s** (pytest-asyncio emitted only a configuration deprecation warning).
-- Increment committed and pushed: `3221f08` (`feat(core): add middleware agent loop and public API`).
+- `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q`: **16 passed in 0.11s** (pytest-asyncio emitted only its existing configuration deprecation warning).
+- `PYTHONPATH=src uv run python examples/01_hello_agent.py`: exit 0; output:
+  - `LOOM is replayable, gated, and budgeted.`
+  - `input_tokens=0 output_tokens=0 cost=0.0`
+- `PYTHONPATH=src uv run python examples/02_approval_agent.py`: exit 0; output:
+  - `validated_args: {'path': 'notes.txt', 'body': 'hello'}`
+  - `approved: The note was saved.`
+  - `rejected: I will not write while EXPLORE mode is active.`
+  - `explore: scripted model exhausted`
 
 ## Blockers
-- No cross-lane blockers. Coordinator should merge `lane/core` and run example integration after merge.
-
-## Next
-- Coordinator review/integration; add deeper contract tests if requested.
+None.

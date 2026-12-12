@@ -46,18 +46,30 @@ class AgentLoop:
     async def run(self, prompt: str) -> LoopResult | DeferredToolRequests:
         await self.middleware.before_run(self.context, prompt)
         self.messages.append({"role": "user", "content": prompt})
-        result = await self._run_loop()
+        try:
+            result = await self._run_loop()
+        except BudgetExceeded as exc:
+            result = self._stopped(exc.stop_reason)
+        except PolicyDenied as exc:
+            result = self._stopped(StopReason(code="policy_denied", message=exc.reason))
         await self.middleware.after_run(self.context, result)
         return result
 
     async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult:
         pending = self._pending.pop(token)
-        if not approve:
-            self.messages.extend({"role": "tool", "content": f"rejected: {reason}"} for _ in pending)
-        else:
-            outputs = await self._execute(pending)
-            self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
-        return await self._run_loop()
+        try:
+            if not approve:
+                self.messages.extend({"role": "tool", "content": f"rejected: {reason}"} for _ in pending)
+            else:
+                outputs = await self._execute(pending)
+                self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
+            result = await self._run_loop()
+        except BudgetExceeded as exc:
+            result = self._stopped(exc.stop_reason)
+        except PolicyDenied as exc:
+            result = self._stopped(StopReason(code="policy_denied", message=exc.reason))
+        await self.middleware.after_run(self.context, result)
+        return result
 
     async def _run_loop(self) -> LoopResult | DeferredToolRequests:
         while True:
@@ -68,6 +80,8 @@ class AgentLoop:
             events = [event async for event in self.model.complete(request)]
             await self.middleware.after_model(self.context, events)
             calls = [e for e in events if e.kind == "tool_call"]
+            if not calls and any(e.kind == "exhausted" for e in events):
+                return self._stopped(StopReason(code="model_exhausted", message="scripted model exhausted"))
             if calls:
                 pending: list[DeferredToolRequest] = []
                 immediate: list[DeferredToolRequest] = []
@@ -88,6 +102,10 @@ class AgentLoop:
             text = "".join(e.text for e in events if e.kind == "text")
             result = LoopResult(output=text, usage=self.ledger.usage, events=self.context.events.events)
             return result
+
+    def _stopped(self, reason: StopReason) -> LoopResult:
+        return LoopResult(output=reason.message or reason.code, usage=self.ledger.usage,
+                          stop_reason=reason, events=self.context.events.events)
 
     async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
         async def one(item: DeferredToolRequest) -> Any:
