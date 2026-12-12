@@ -1,0 +1,55 @@
+{
+  "approval_payload": {
+    "reason": "no approval payload capture/compare API in current workflow runner",
+    "supported": false
+  },
+  "bare_loop": {
+    "baseline_budget_excess_steps": 1,
+    "baseline_repeated_write_side_effects": 1,
+    "baseline_replayable": false,
+    "loom_budget_excess_steps": 0,
+    "loom_repeated_write_side_effects": 0,
+    "loom_replayable": true
+  },
+  "budget_gate": {
+    "budget_max_steps": 1,
+    "budget_reason": "budget exceeded: steps",
+    "budget_status": "stopped",
+    "gate_scenarios": 20,
+    "unapproved_write_interceptions": 20
+  },
+  "environment": {
+    "cwd": "/data/disk/loom-workflow",
+    "python": "3.10.12"
+  },
+  "long_task_child_budget": {
+    "child_state": {},
+    "child_status": "completed",
+    "long_status": "completed",
+    "long_steps": 101
+  },
+  "maintenance": {
+    "cold_import_ms_after_process_start": 0.002,
+    "core_python_loc": 423,
+    "package_python_files": 48,
+    "runtime_dependencies": 1,
+    "single_step_overhead_ms": "not isolated; see method"
+  },
+  "recovery": {
+    "calls": [
+      "first",
+      "second",
+      "second"
+    ],
+    "completed_step_reruns": 1,
+    "status": "completed",
+    "write_side_effects": [
+      "first",
+      "second"
+    ]
+  },
+  "replay": {
+    "byte_identical_sequences": 100,
+    "runs": 100
+  }
+}
