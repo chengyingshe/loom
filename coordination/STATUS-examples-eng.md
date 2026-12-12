@@ -1,7 +1,12 @@
 # Examples + Engineering Status
 
 ## Current task
-- Sell outreach backend adapter and safety-first integration docs are complete; production switch and real sends remain explicitly gated on user confirmation.
+- Studio export/import round-trip and Example6 are complete; exported specs run independently and preserve their hash.
+
+## Completed
+- Added static WorkflowSpec Python export/import round-trip coverage in `tests/studio/test_importer.py`.
+- Added `examples/06_studio_roundtrip.py`: imports Example3, edits an edge, exports and independently runs the script, then verifies the hash after re-import.
+- Extended the Studio importer to recognize serialized WorkflowSpec exports without executing input code.
 
 ## Completed
 - Added `integration/sell-outreach/sell_backend.py`, an environment-token HTTP adapter with injectable transport, safe errors, and idempotent approved send payloads.
