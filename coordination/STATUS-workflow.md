@@ -1,4 +1,4 @@
-# Workflow 第5轮状态
+# Workflow P1 Extensions 状态
 
 - 日期：2026-02-06
 - 分支：`lane/workflow`
@@ -7,6 +7,10 @@
 - 代码导出：`WorkflowSpec.to_source()` / `export_python` / `to_python` 与 Builder 对应入口；导出源码可 `exec` 重建 `WorkflowSpec`，canonical hash 保持一致。
 - Replay：现有 replay 路径保持确定性，journal 写入按事件顺序恢复 state。
 - 崩溃恢复：checkpoint 在每个完成节点后落盘，Runner 新实例可从文件恢复；完成节点不会重复执行。
-- 测试：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -q` → **26 passed**。
-- Example3：exit 0，`json_matches_fixture: True`；预期 human 节点暂停，输出 `paused run`。
+- 扩展注册表：builtin/catalog/external 三级信任、catalog scope/permissions 收紧、external 默认审批、描述 hash pinning、untrusted output 标记、entry-point discovery 与 manifest。
+- 沙箱：`LocalSandbox` 子进程、超时、输出上限、路径白名单；`DockerSandbox` 保留替换接口。
+- MCP：依赖零额外依赖的 stdio JSON-RPC client/server，工具发现转 Extension，描述 hash 变化结构化触发重审批；server 暴露 workflow/agent callable。
+- Skills：`SKILL.md` frontmatter/body/hash 加载，脚本通过 sandbox 执行。
+- 测试：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run --extra dev pytest -x -q` → **35 passed**。
+- Example3：待用 `python3` 复跑（当前环境无 `python` 命令）；此前 exit 0，`json_matches_fixture: True`。
 - `.loom-checkpoints`：已清理。
