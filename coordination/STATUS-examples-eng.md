@@ -46,6 +46,14 @@ Example 3: status and journal reference printed successfully.
 - `uv run ruff check examples bench`, all three examples, all four probes, YAML validation,
   and `uv run mkdocs build --strict` pass locally.
 
+## Round 7 completed: sell outreach modeling
+
+- Added the eight-stage sell outreach WorkflowSpec and canonical JSON fixture; Builder and JSON entry points produce the same SHA-256 hash.
+- Added the fake-backed tool contract (`search_leads`, idempotent `save_lead`, `draft_outreach`, suppression check, approval-gated idempotent `send_email`) and replacement guidance in `integration/sell-outreach/INTEGRATION.md`.
+- Added six acceptance tests plus journal-chain coverage: zero unconfirmed sends, suppression blocking, exact approved payload, crash recovery without resend, structured budget stop with saved leads retained, and audit reconstruction.
+- Added `examples/07_sell_outreach.py`; it runs end-to-end with no API key.
+- Verification: `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run --extra dev pytest -x -q` → 39 passed; example output confirms one sent message and matching fixture.
+
 ## Next
 
-Round 6 is complete. Commit and push `lane/examples-eng`.
+Round 7 is complete. Commit and push `lane/examples-eng`.
