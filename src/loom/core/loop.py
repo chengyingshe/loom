@@ -77,7 +77,9 @@ class AgentLoop:
             self.ledger.reserve_step()
             request = ModelRequest(self.messages, self.registry.schemas())
             await self.middleware.before_model(self.context, request)
-            events = [event async for event in self.model.complete(request)]
+            async def complete(req):
+                return [event async for event in self.model.complete(req)]
+            events = await self.middleware.model_call(self.context, request, complete)
             for event in events:
                 if event.input_tokens or event.output_tokens or event.cost:
                     self.ledger.add_tokens(event.input_tokens, event.output_tokens)

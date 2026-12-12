@@ -11,8 +11,10 @@ from .summarization import SummarizationMiddleware, OffloadedHistory
 from .usage import UsageMiddleware
 from .keypool import KeyPoolMiddleware, KeyPool, CircuitOpenError
 from .tracing import TracingMiddleware, TraceSink
+from .subagents import SubagentsMiddleware
 
 __all__ = ["Middleware", "MiddlewareStack", "HookContext", "PlanningMiddleware",
            "FilesystemMiddleware", "VirtualFileSystem", "PathTraversalError",
            "SummarizationMiddleware", "OffloadedHistory", "UsageMiddleware",
-           "KeyPoolMiddleware", "KeyPool", "CircuitOpenError", "TracingMiddleware", "TraceSink"]
+           "KeyPoolMiddleware", "KeyPool", "CircuitOpenError", "TracingMiddleware", "TraceSink",
+           "SubagentsMiddleware"]
