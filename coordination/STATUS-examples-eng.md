@@ -18,14 +18,21 @@ out of scope and remains untouched.
 - Added `bench/PREREGISTRATION.md` with task sets, conditions, seeds, budgets, metrics, and decision rules.
 - Added `coordination/REQUESTS.md` for unresolved public API names.
 
+## Validation and completion
+
+- Python syntax validation passed for all three example scripts.
+- JSON validation passed for the Example 3 workflow fixture.
+- YAML validation passed for `mkdocs.yml` and `.github/workflows/ci.yml`.
+- This Examples + Engineering lane is complete, including the requested
+  coordination and repository scaffolding updates.
+
 ## Blockers / expected failures
 
-The Core and Workflow lanes have not yet implemented the APIs referenced by the
-examples, so these scripts cannot currently execute. This is intentional per the
-Examples-first task brief; API awkwardness is recorded in REQUESTS.md. No formal
-benchmark comparison has been run.
+The only remaining blocker is upstream implementation: the Core and Workflow lanes
+must land the APIs referenced by the examples before the examples can be run
+end-to-end. No formal benchmark comparison has been run yet.
 
 ## Next
 
-Add CI/governance/docs scaffolding, validate YAML and Python syntax, then commit and
-push each verified increment. Re-run examples after upstream lanes expose APIs.
+Re-run Examples 1–3 after the Core and Workflow APIs are available; no further
+Examples-lane changes are required at this time.
