@@ -1,7 +1,14 @@
 # Examples + Engineering Status
 
 ## Current task
-- Studio export/import round-trip and Example6 are complete; exported specs run independently and preserve their hash.
+- LOOM Studio web canvas is complete in `studio/web/`; backend API contract remains unchanged.
+
+## Completed
+- Added Vite + React + React Flow Studio web app with registry-driven node palette, canvas editing, JSON properties panel, validation and spec save.
+- Added lossless spec/layout ↔ React Flow conversion and Vitest coverage.
+- Added `studio/web/README.md` with uvicorn and frontend dev/build instructions.
+- Step 1 commit: `5b46a22` scaffold, conversion, tests.
+- Step 2 commit: canvas, panel, README, build verification.
 
 ## Completed
 - Added static WorkflowSpec Python export/import round-trip coverage in `tests/studio/test_importer.py`.
