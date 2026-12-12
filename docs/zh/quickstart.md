@@ -1,6 +1,12 @@
 # 快速开始
 
-需要 Python 3.11 或更新。LOOM 处于早期开发，从源码安装：
+需要 Python 3.11 或更新。首个版本发布后，可从 PyPI 安装：
+
+```bash
+pip install loomai  # v0.0.1 发布后生效
+```
+
+从源码开发时：
 
 ```bash
 git clone https://github.com/chengyingshe/loom.git
