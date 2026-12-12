@@ -44,8 +44,10 @@ class AgentLoop:
         self._turn = 0
 
     async def run(self, prompt: str) -> LoopResult | DeferredToolRequests:
+        self.context.emit("agent", "run_started", prompt=prompt)
         await self.middleware.before_run(self.context, prompt)
         self.messages.append({"role": "user", "content": prompt})
+        self.context.emit("message", "user", content=prompt)
         try:
             result = await self._run_loop()
         except BudgetExceeded as exc:
@@ -74,6 +76,7 @@ class AgentLoop:
     async def _run_loop(self) -> LoopResult | DeferredToolRequests:
         while True:
             self._turn += 1
+            self.context.emit("turn", "started", number=self._turn)
             self.ledger.reserve_step()
             request = ModelRequest(self.messages, self.registry.schemas())
             await self.middleware.before_model(self.context, request)
@@ -93,7 +96,11 @@ class AgentLoop:
                 immediate: list[DeferredToolRequest] = []
                 for event in calls:
                     tool = self.registry.get(event.tool_name or "")
-                    args = dict(event.tool_args)
+                    try:
+                        args = tool.validate_args(dict(event.tool_args))
+                    except ValueError as exc:
+                        self.messages.append({"role": "tool", "content": f"ModelRetry: {exc}"})
+                        continue
                     action = Action(kind="tool", name=tool.name, args={**args, "side_effect": tool.side_effect})
                     policy_decision = self.policy.check(action)
                     if policy_decision == "deny":
@@ -103,11 +110,15 @@ class AgentLoop:
                     (pending if decision == "require_approval" else immediate).append(item)
                 if pending:
                     token = self.context.make_id(); self._pending[token] = pending
+                    for item in pending:
+                        self.context.emit("tool", "approval_required", name=item.name, validated_args=item.validated_args)
                     return DeferredToolRequests(pending, [p.validated_args for p in pending], token, self.resume)
                 outputs = await self._execute(immediate)
                 self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
                 continue
             text = "".join(e.text for e in events if e.kind == "text")
+            if text:
+                self.context.emit("message", "text", text=text)
             result = LoopResult(output=text, usage=self.ledger.usage, events=self.context.events.events)
             return result
 
@@ -118,5 +129,8 @@ class AgentLoop:
     async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
         async def one(item: DeferredToolRequest) -> Any:
             self.ledger.reserve_step(item.name)
-            return await self.registry.get(item.name).call(**item.validated_args)
+            self.context.emit("tool", "started", name=item.name, args=item.validated_args)
+            result = await self.registry.get(item.name).call(**item.validated_args)
+            self.context.emit("tool", "completed", name=item.name)
+            return result
         return await asyncio.gather(*(one(item) for item in items))

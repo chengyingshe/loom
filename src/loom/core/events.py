@@ -11,6 +11,11 @@ class Event:
     data: dict[str, Any] = field(default_factory=dict)
     seq: int = 0
 
+    @property
+    def text(self) -> str:
+        """Compatibility view for consumers that inspect textual events."""
+        return str(self.data.get("text", ""))
+
 class EventStream:
     def __init__(self) -> None:
         self._seq = 0
