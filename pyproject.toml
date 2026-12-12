@@ -7,9 +7,21 @@ name = "loomai"
 version = "0.0.1"
 description = "LOOM — minimal extensible agent runtime. Weave agents into workflows: tiny core, orchestration, harness presets, MCP/Skills, visual studio. Replayable, gated, budgeted."
 readme = "README.md"
-license = { text = "Apache-2.0" }
 requires-python = ">=3.11"
 authors = [{ name = "Maxime SHE" }]
+license = { file = "LICENSE" }
+keywords = ["agents", "workflows", "llm", "automation", "replay", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = ["pydantic>=2.5"]
 
 [project.optional-dependencies]
@@ -17,8 +29,10 @@ openai = ["httpx>=0.27"]
 dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.5", "pyright>=1.1"]
 
 [project.urls]
-Homepage = "https://github.com/chengyingshe/loom"
+Homepage = "https://chengyingshe.github.io/loom/"
+Documentation = "https://chengyingshe.github.io/loom/"
 Repository = "https://github.com/chengyingshe/loom"
+Changelog = "https://github.com/chengyingshe/loom/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/loom"]

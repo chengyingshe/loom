@@ -15,3 +15,8 @@
 - 测试：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run --extra dev pytest -x -q` → **52 passed**；新增 `tests/harness/test_coding_agent.py` 4 项真实 sandbox 测试。
 - Example3：待用 `python3` 复跑（当前环境无 `python` 命令）；此前 exit 0，`json_matches_fixture: True`。
 - `.loom-checkpoints`：已清理。
+- PyPI v0.0.1 发布准备：`pyproject.toml` 元数据、`uv build` 构建校验、tag 触发的 Sigstore + Trusted Publishing workflow 已完成；未执行真实上传。
+- 用户发布前需完成两步：
+  1. 注册/登录 PyPI（https://pypi.org/）。
+  2. 在 PyPI 项目设置添加 Trusted Publisher：GitHub owner/repository `chengyingshe/loom`，workflow `release.yml`，environment `pypi`。
+- 配置完成后，在仓库推送 tag `v0.0.1` 即可触发发布。

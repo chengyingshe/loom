@@ -32,7 +32,13 @@ The hard part of production agents is not one model call, but everything around 
 
 ## Quick start
 
-Requires Python 3.11 or newer. LOOM is in early development (P0: Core + Workflow); install from source:
+Requires Python 3.11 or newer. Once the first release is published, install the package with pip:
+
+```bash
+pip install loomai  # available after the v0.0.1 release
+```
+
+For development from source:
 
 ```bash
 git clone https://github.com/chengyingshe/loom.git

@@ -1,6 +1,12 @@
 # Quickstart
 
-Requires Python 3.11 or newer. LOOM is in early development; install from source:
+Requires Python 3.11 or newer. Once the first release is published, install from PyPI:
+
+```bash
+pip install loomai  # available after the v0.0.1 release
+```
+
+For development from source:
 
 ```bash
 git clone https://github.com/chengyingshe/loom.git
