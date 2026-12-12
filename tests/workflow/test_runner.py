@@ -1,6 +1,7 @@
 import pytest
+from loom import ScriptedModel, simple_agent, tool
 from loom.workflow import (BudgetSpec, EdgeSpec, FileCheckpointStore, MemoryCheckpointStore,
-                           NodeBase, Runner, WorkflowSpec)
+                           NodeBase, Runner, WorkflowSpec, Workflow, agent, human, llm, search)
 
 
 def spec(nodes, edges=(), budget=None, state=None):
@@ -65,6 +66,40 @@ async def test_budget_excess_is_structured_stop():
     result = await Runner(spec(nodes, [EdgeSpec(source="a", target="b")], BudgetSpec(max_steps=1))).run()
     assert result.status == "stopped"
     assert result.stop_reason == "budget exceeded: steps"
+
+@pytest.mark.asyncio
+async def test_registered_llm_agent_and_skill_execute():
+    async def skill_fn(value="ok"):
+        return {"writes": {"skill": value}}
+
+    agent_impl = simple_agent(model=ScriptedModel(["agent output"]))
+    from loom.core import Tool
+    registry = __import__("loom.workflow.registry", fromlist=["Registry"]).Registry()
+    registry.register("model", kind="llm", value=ScriptedModel(["llm output"]))
+    registry.register("worker", kind="agent", value=agent_impl)
+    registry.register("lookup", kind="tool", value=Tool("lookup", "", skill_fn))
+    nodes = [NodeBase(id="l", type="llm", config={"model": {"name": "model"}}),
+             NodeBase(id="a", type="agent", config={"preset": "worker", "task": "go"}),
+             NodeBase(id="s", type="skill", config={"tool": "lookup", "args": {"value": "yes"}})]
+    result = await Runner(spec(nodes, [EdgeSpec(source="l", target="a"), EdgeSpec(source="a", target="s")]), registry=registry).run()
+    assert result.status == "completed"
+    assert result.outputs["l"]["text"] == "llm output"
+    assert result.outputs["a"]["text"] == "agent output"
+    assert result.state["skill"] == "yes"
+
+
+@pytest.mark.asyncio
+async def test_human_pause_resumes_across_runner_instances(tmp_path):
+    store = FileCheckpointStore(tmp_path)
+    workflow = spec([NodeBase(id="ask", type="human", config={"prompt": "approve"}),
+                     NodeBase(id="done", type="rule", config={"expr": "True"})],
+                    [EdgeSpec(source="ask", target="done")])
+    paused = await Runner(workflow, store).run(run_id="human")
+    assert paused.status == "paused"
+    resumed = await Runner(workflow, store).run({"human_response": {"approved": True}}, run_id="human")
+    assert resumed.status == "completed"
+    assert resumed.state["approved"] is True
+
 
 @pytest.mark.asyncio
 async def test_file_checkpoint_round_trip(tmp_path):
