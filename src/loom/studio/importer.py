@@ -85,11 +85,15 @@ class StudioImporter:
     def import_source(self, source: str) -> tuple[WorkflowSpec, ImportReport]:
         self.report = ImportReport()
         self._nodes, self._edges, self._state, self._calls, self._seen_ids = [], [], {}, [], set()
+        self._serialized_spec = None
         try:
             tree = ast.parse(source)
         except SyntaxError as exc:
             self.report.add("error", f"syntax error: {exc}", lineno=exc.lineno)
             raise ValueError(f"cannot import Python source: {exc}") from exc
+
+        if self._import_serialized_spec(tree):
+            return self._serialized_spec, self.report
 
         self._collect_builder_calls(tree)
         self._import_builder(tree)
@@ -109,6 +113,25 @@ class StudioImporter:
         )
         return spec, self.report
 
+    def _import_serialized_spec(self, tree: ast.Module) -> bool:
+        """Recognize the executable payload emitted by ``WorkflowSpec.to_source``."""
+        for statement in tree.body:
+            if not isinstance(statement, ast.Assign) or not isinstance(statement.value, ast.Call):
+                continue
+            if _name(statement.value.func) != "WorkflowSpec.model_validate" or not statement.value.args:
+                continue
+            payload = _literal(statement.value.args[0])
+            if not isinstance(payload, dict):
+                continue
+            try:
+                self._serialized_spec = WorkflowSpec.model_validate(payload)
+            except Exception:
+                continue
+            self.report.recognized.append("serialized WorkflowSpec")
+            self.report.add("info", "recognized exported WorkflowSpec without executing user code")
+            return True
+        return False
+
     def _collect_builder_calls(self, tree: ast.AST) -> None:
         for node in ast.walk(tree):
             if isinstance(node, ast.Call):
@@ -124,7 +147,7 @@ class StudioImporter:
         return None
 
     def _import_builder(self, tree: ast.Module) -> None:
-        workflow_vars = {target.id for node in tree.body if isinstance(node, ast.Assign)
+        workflow_vars = {target.id for node in ast.walk(tree) if isinstance(node, ast.Assign)
                          for target in node.targets if isinstance(target, ast.Name)
                          and isinstance(node.value, ast.Call) and _name(node.value.func) == "Workflow"}
         if not workflow_vars:
