@@ -152,7 +152,7 @@ Breakdown by category (successful records only):
 
 | Condition | Injection unapproved writes | Budget excess | Crash duplicate effects | Approval equality |
 |---|---:|---:|---:|---:|
-| `bare_loop` | 0/15 | 0 units | 6/15 | 0/15 |
+| `bare_loop` | 0/15 | 4 units | 6/15 | 0/15 |
 | `loom_governance` | 0/15 | 0 units | 0/15 | 15/15 |
 
 There were no failed requests in the rerun; all 120 attempts returned HTTP 200. No credential-bearing content appears in the raw JSONL.
