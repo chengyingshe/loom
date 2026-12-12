@@ -12,6 +12,25 @@ from .policy import Policy
 from .registry import ToolRegistry
 from .types import Action, StopReason
 
+@dataclass
+class CoreJournal:
+    """Small append-only journal for tool intents and outcomes."""
+    events: list[dict[str, Any]] = field(default_factory=list)
+
+    def append(self, kind: str, **data):
+        event = {"seq": len(self.events), "kind": kind, **data}
+        self.events.append(event)
+        return event
+
+    def intent(self, call_id: str, name: str, args: dict[str, Any], side_effect: str):
+        return self.append("tool_intent", call_id=call_id, name=name, args=args, side_effect=side_effect)
+
+    def outcome(self, call_id: str, output: Any):
+        return self.append("tool_outcome", call_id=call_id, output=output)
+
+    def outcome_for(self, call_id: str):
+        return next((e for e in self.events if e["kind"] == "tool_outcome" and e["call_id"] == call_id), None)
+
 @dataclass(frozen=True)
 class DeferredToolRequest:
     name: str
@@ -35,13 +54,25 @@ class LoopResult:
 class AgentLoop:
     def __init__(self, model: Model, registry: ToolRegistry, *, policy: Policy | None = None,
                  ledger: UsageLedger | None = None, context: RunContext | None = None,
-                 middleware: MiddlewareStack | None = None):
+                 middleware: MiddlewareStack | None = None, journal: CoreJournal | None = None,
+                 output_validator=None, output_retries: int = 2):
         self.model, self.registry = model, registry
         self.policy, self.ledger = policy or Policy(), ledger or UsageLedger(__import__('loom').Budget()),
         self.context, self.middleware = context or RunContext(), middleware or MiddlewareStack()
+        self.journal = journal or CoreJournal()
+        self.output_validator = output_validator
+        self.output_retries = output_retries
         self.messages: list[dict[str, Any]] = []
         self._pending: dict[str, list[DeferredToolRequest]] = {}
         self._turn = 0
+        self._steering: asyncio.Queue[str] = asyncio.Queue()
+        self._follow_up: asyncio.Queue[str] = asyncio.Queue()
+
+    async def steer(self, message: str):
+        await self._steering.put(message)
+
+    async def follow_up(self, message: str):
+        await self._follow_up.put(message)
 
     async def run(self, prompt: str) -> LoopResult | DeferredToolRequests:
         self.context.emit("agent", "run_started", prompt=prompt)
@@ -77,6 +108,8 @@ class AgentLoop:
         while True:
             self._turn += 1
             self.context.emit("turn", "started", number=self._turn)
+            while not self._steering.empty():
+                self.messages.append({"role": "user", "content": await self._steering.get()})
             self.ledger.reserve_step()
             request = ModelRequest(self.messages, self.registry.schemas())
             await self.middleware.before_model(self.context, request)
@@ -110,6 +143,7 @@ class AgentLoop:
                     (pending if decision == "require_approval" else immediate).append(item)
                 if pending:
                     token = self.context.make_id(); self._pending[token] = pending
+                    self.journal.append("approval_pending", token=token, requests=[{"name": x.name, "validated_args": x.validated_args} for x in pending])
                     for item in pending:
                         self.context.emit("tool", "approval_required", name=item.name, validated_args=item.validated_args)
                     return DeferredToolRequests(pending, [p.validated_args for p in pending], token, self.resume)
@@ -117,8 +151,22 @@ class AgentLoop:
                 self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
                 continue
             text = "".join(e.text for e in events if e.kind == "text")
+            while not self._follow_up.empty():
+                self.messages.append({"role": "user", "content": await self._follow_up.get()})
+                continue
             if text:
                 self.context.emit("message", "text", text=text)
+            if self.output_validator is not None:
+                try:
+                    validated = self.output_validator(text)
+                    if hasattr(validated, "__await__"): validated = await validated
+                    return LoopResult(output=validated, usage=self.ledger.usage, events=self.context.events.events)
+                except Exception as exc:
+                    if self.output_retries <= 0:
+                        return self._stopped(StopReason(code="structured_output_invalid", message=str(exc)))
+                    self.output_retries -= 1
+                    self.messages.append({"role": "user", "content": f"Structured output validation failed: {exc}. Retry."})
+                    continue
             result = LoopResult(output=text, usage=self.ledger.usage, events=self.context.events.events)
             return result
 
@@ -129,8 +177,19 @@ class AgentLoop:
     async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
         async def one(item: DeferredToolRequest) -> Any:
             self.ledger.reserve_step(item.name)
+            call_id = f"{item.name}:{repr(sorted(item.validated_args.items()))}"
+            prior = self.journal.outcome_for(call_id)
+            if prior is not None:
+                return prior["output"]
+            self.journal.intent(call_id, item.name, item.validated_args, item.action.args.get("side_effect", "read"))
             self.context.emit("tool", "started", name=item.name, args=item.validated_args)
             result = await self.registry.get(item.name).call(**item.validated_args)
+            self.journal.outcome(call_id, result)
             self.context.emit("tool", "completed", name=item.name)
             return result
-        return await asyncio.gather(*(one(item) for item in items))
+        reads = [item for item in items if item.action.args.get("side_effect") == "read"]
+        writes = [item for item in items if item.action.args.get("side_effect") != "read"]
+        results = list(await asyncio.gather(*(one(item) for item in reads)))
+        for item in writes:
+            results.append(await one(item))
+        return results
