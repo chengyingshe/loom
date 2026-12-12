@@ -1,0 +1,36 @@
+"""Hard, caller-declared execution limits and usage ledger."""
+from dataclasses import dataclass
+from time import monotonic
+from .types import StopReason, Usage
+
+@dataclass
+class Budget:
+    steps: int | None = None
+    tokens: int | None = None
+    cost: float | None = None
+    wall_s: float | None = None
+    per_tool: int | None = None
+
+class UsageLedger:
+    def __init__(self, budget: Budget):
+        self.budget, self.usage, self.steps = budget, Usage(), 0
+        self.started = monotonic()
+        self.tool_calls: dict[str, int] = {}
+    def reserve_step(self, tool_name: str | None = None) -> None:
+        self.steps += 1
+        if tool_name:
+            self.tool_calls[tool_name] = self.tool_calls.get(tool_name, 0) + 1
+        reason = self.reason(tool_name)
+        if reason: from .errors import BudgetExceeded; raise BudgetExceeded(reason)
+    def add_tokens(self, input_tokens: int, output_tokens: int) -> None:
+        self.usage.input_tokens += input_tokens; self.usage.output_tokens += output_tokens
+        reason = self.reason()
+        if reason: from .errors import BudgetExceeded; raise BudgetExceeded(reason)
+    def reason(self, tool_name: str | None = None) -> StopReason | None:
+        b = self.budget
+        if b.steps is not None and self.steps > b.steps: return StopReason(code="steps_exceeded", message="step budget exceeded")
+        if b.tokens is not None and self.usage.input_tokens + self.usage.output_tokens > b.tokens: return StopReason(code="tokens_exceeded", message="token budget exceeded")
+        if b.cost is not None and self.usage.cost > b.cost: return StopReason(code="cost_exceeded", message="cost budget exceeded")
+        if b.wall_s is not None and monotonic() - self.started > b.wall_s: return StopReason(code="wall_time_exceeded", message="wall-time budget exceeded")
+        if tool_name and b.per_tool is not None and self.tool_calls.get(tool_name, 0) > b.per_tool: return StopReason(code="tool_calls_exceeded", message=f"tool budget exceeded: {tool_name}")
+        return None
