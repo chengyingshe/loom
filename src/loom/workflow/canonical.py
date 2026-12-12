@@ -45,10 +45,10 @@ def canonical_dict(spec: WorkflowSpec | dict[str, Any]) -> dict[str, Any]:
     else:
         data = migrate(spec)
     data.pop("layout", None)
-    if "nodes" in data:
-        data["nodes"] = sorted(data["nodes"], key=lambda n: n.get("id", ""))
-    if "edges" in data:
-        data["edges"] = sorted(data["edges"], key=lambda e: (e.get("source", ""), e.get("target", ""), e.get("kind", "flow")))
+    if "edges" in data and "nodes" in data:
+        order = {node.get("id", ""): i for i, node in enumerate(data["nodes"])}
+        data["edges"] = sorted(data["edges"], key=lambda e: (order.get(e.get("source", ""), 10**9), 0 if e.get("kind", "flow") == "retry" else 1, order.get(e.get("target", ""), 10**9)))
+    data.setdefault("spec_version", 1)
     return _normalize(data)
 
 def canonical_json(spec: WorkflowSpec | dict[str, Any]) -> bytes:

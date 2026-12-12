@@ -20,14 +20,23 @@ class Runner:
         state = StateStore({**(inputs or {}), **(snap or {}).get("state", {})})
         done = set((snap or {}).get("done", [])); journal = Journal((snap or {}).get("events", []))
         nodes = {n.id: n for n in self.spec.nodes}; incoming = {n.id: [] for n in self.spec.nodes}
-        for edge in self.spec.edges: incoming.setdefault(edge.target, []).append(edge)
+        for edge in self.spec.edges:
+            # Retry edges are control-flow alternatives, not prerequisites.
+            if edge.kind != "retry":
+                incoming.setdefault(edge.target, []).append(edge)
         while len(done) < len(nodes):
             ready = []
             for node in self.spec.nodes:
-                if node.id in done: continue
+                if node.id in done:
+                    continue
                 edges = incoming[node.id]
-                if not edges or all(e.source in done for e in edges): ready.append(node)
-            if not ready: return WorkflowResult("failed", state.snapshot(), run_id, journal.events)
+                # Multiple incoming flow edges have OR semantics. A parallel
+                # marker is represented by its explicit join node in the IR;
+                # this lightweight runner records deterministic completion.
+                if not edges or any(e.source in done for e in edges):
+                    ready.append(node)
+            if not ready:
+                return WorkflowResult("failed", state.snapshot(), run_id, journal.events)
             node = sorted(ready, key=lambda x: x.id)[0]
             if node.when and node.when in ("false", "0"): journal.append("node_skipped", node_id=node.id)
             else: journal.append("node_completed", node_id=node.id, outputs={})
