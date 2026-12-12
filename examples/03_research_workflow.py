@@ -1,0 +1,59 @@
+"""Research workflow executable specification.
+
+The same graph is exposed through a Builder and a JSON fixture.  The runner,
+checkpoint store, and human response APIs are intentionally explicit so a
+future implementation can prove pause/resume and replay semantics.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+from loom import Budget, ScriptedModel
+from loom.workflow import Workflow, agent, gate, human, join, llm, parallel, publish, search, fetch
+
+
+SPEC_PATH = Path(__file__).with_name("03_research_workflow.json")
+
+
+def build_workflow() -> Workflow:
+    return (
+        Workflow("research_report")
+        .inputs(topic=str)
+        .state(plan=dict, findings=list, raw_data=dict, draft=str, approved=bool)
+        .budget(Budget(tokens=200_000, wall_s=1_800))
+        .node("plan", llm(model="scripted", prompt="Plan research for {{state.topic}}"))
+        .node(
+            parallel("collect", join="all"),
+            branches=[
+                agent("search", preset="research", task="{{state.plan}}", tool=search),
+                fetch("fetch", source="{{state.topic}}", tool=fetch),
+            ],
+        )
+        .node("join", join("collect"))
+        .node("write", llm(model="scripted", prompt="Write from {{state.findings}}"))
+        .node("quality", gate(checks=["citations", "evidence"], retry_to="write", max_retries=2))
+        .node("human", human(prompt="Approve this report", show=["draft"]))
+        .node("publish", publish(approval="always"))
+        .build()
+    )
+
+
+def spec_json() -> str:
+    return build_workflow().canonical_json()
+
+
+async def main() -> None:
+    workflow = build_workflow()
+    print("spec_hash:", workflow.spec_hash)
+    print("json_matches_fixture:", json.loads(spec_json()) == json.loads(SPEC_PATH.read_text()))
+    result = await workflow.run(
+        {"topic": "LOOM agent runtime"}, model=ScriptedModel([]), checkpoint_store="file"
+    )
+    print(result.status, result.journal_ref)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
