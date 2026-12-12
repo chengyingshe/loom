@@ -1,0 +1,38 @@
+{
+  "spec_version": 1,
+  "name": "research_report",
+  "description": "Plan, collect in parallel, write, gate, approve, publish",
+  "entry": "plan",
+  "inputs": {"topic": {"type": "string"}},
+  "state": {
+    "plan": {"type": "object"},
+    "findings": {"type": "array", "reducer": "append"},
+    "raw_data": {"type": "object"},
+    "draft": {"type": "string"},
+    "approved": {"type": "boolean"}
+  },
+  "budget": {"max_tokens": 200000, "max_wall_s": 1800},
+  "nodes": [
+    {"id": "plan", "type": "llm", "config": {"model": {"name": "scripted"}, "prompt": "Plan research for {{state.topic}}"}},
+    {"id": "collect", "type": "parallel", "config": {"join": "all"}},
+    {"id": "search", "type": "agent", "config": {"preset": "research", "task": {"$state": "plan"}}},
+    {"id": "fetch", "type": "skill", "config": {"tool": "fetch"}},
+    {"id": "join", "type": "parallel", "config": {"join": "all"}},
+    {"id": "write", "type": "llm", "config": {"model": {"name": "scripted"}, "prompt": "Write from {{state.findings}}"}},
+    {"id": "quality", "type": "gate", "config": {"checks": ["citations", "evidence"], "on_fail": "retry", "max_retries": 2}},
+    {"id": "human", "type": "human", "config": {"prompt": "Approve this report", "show": ["draft"]}},
+    {"id": "publish", "type": "skill", "config": {"tool": "publish", "approval": "always"}}
+  ],
+  "edges": [
+    {"source": "plan", "target": "collect"},
+    {"source": "collect", "target": "search"},
+    {"source": "collect", "target": "fetch"},
+    {"source": "search", "target": "join"},
+    {"source": "fetch", "target": "join"},
+    {"source": "join", "target": "write"},
+    {"source": "write", "target": "quality"},
+    {"source": "quality", "target": "write", "kind": "retry"},
+    {"source": "quality", "target": "human"},
+    {"source": "human", "target": "publish"}
+  ]
+}
