@@ -49,6 +49,7 @@ class OpenAICompatibleModel:
     def _http_transport(self, url: str, payload: dict[str, Any], api_key: str) -> dict[str, Any]:
         body = json.dumps(payload).encode()
         request = Request(url, data=body, method="POST", headers={
-            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
+            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+            "User-Agent": "loom-medical-assistant/0.0.1"})
         with urlopen(request) as response:  # nosec B310: caller-selected compatible endpoint
             return json.loads(response.read())
