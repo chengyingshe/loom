@@ -1,0 +1,29 @@
+site_name: LOOM
+site_description: Replayable, gated, budgeted agent workflows
+site_url: https://loom.maxime-she.site
+repo_url: https://github.com/chengyingshe/loom
+
+theme:
+  name: material
+  language: en
+  features:
+    - navigation.instant
+    - navigation.sections
+    - content.code.copy
+
+plugins:
+  - search
+
+markdown_extensions:
+  - admonition
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Home: index.md
+  - English:
+      - Quickstart: en/quickstart.md
+  - 中文:
+      - 快速开始: zh/quickstart.md
