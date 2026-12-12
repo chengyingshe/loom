@@ -31,6 +31,16 @@ class CoreJournal:
     def outcome_for(self, call_id: str):
         return next((e for e in self.events if e["kind"] == "tool_outcome" and e["call_id"] == call_id), None)
 
+    def snapshot(self) -> list[dict[str, Any]]:
+        return [dict(event) for event in self.events]
+
+    @classmethod
+    def restore(cls, events: list[dict[str, Any]]):
+        return cls([dict(event) for event in events])
+
+    def pending_approvals(self):
+        return [event for event in self.events if event["kind"] == "approval_pending"]
+
 @dataclass(frozen=True)
 class DeferredToolRequest:
     name: str
@@ -89,7 +99,16 @@ class AgentLoop:
         return result
 
     async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult:
-        pending = self._pending.pop(token)
+        pending = self._pending.pop(token, None)
+        if pending is None:
+            record = next((event for event in self.journal.pending_approvals() if event.get("token") == token), None)
+            if record is None:
+                raise KeyError(f"unknown pause token: {token}")
+            pending = []
+            for item in record["requests"]:
+                tool = self.registry.get(item["name"])
+                args = tool.validate_args(dict(item["validated_args"]))
+                pending.append(DeferredToolRequest(tool.name, args, Action(kind="tool", name=tool.name, args={**args, "side_effect": tool.side_effect})))
         try:
             if not approve:
                 self.messages.extend({"role": "tool", "content": f"rejected: {reason}"} for _ in pending)

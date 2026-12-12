@@ -1,7 +1,7 @@
 """Public Agent API and small factory."""
 from typing import Any
 from .budget import Budget, UsageLedger
-from .loop import AgentLoop
+from .loop import AgentLoop, CoreJournal
 from .model import Model
 from .policy import Policy, PolicyMode
 from .registry import ToolRegistry
@@ -49,6 +49,6 @@ class Agent:
                     description=description or "Delegate a task to a constrained sub-agent.",
                     function=delegate, side_effect="read")
 
-def simple_agent(*, model: Model, tools: list[Tool] = (), budget: Budget | None = None, policy: Policy | PolicyMode = PolicyMode.DEFAULT) -> Agent:
+def simple_agent(*, model: Model, tools: list[Tool] = (), budget: Budget | None = None, policy: Policy | PolicyMode = PolicyMode.DEFAULT, output_validator=None, journal: CoreJournal | None = None) -> Agent:
     selected = policy if isinstance(policy, Policy) else Policy(policy)
-    return Agent(AgentLoop(model, ToolRegistry(list(tools)), policy=selected, ledger=UsageLedger(budget or Budget())))
+    return Agent(AgentLoop(model, ToolRegistry(list(tools)), policy=selected, ledger=UsageLedger(budget or Budget()), output_validator=output_validator, journal=journal))
