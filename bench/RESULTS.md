@@ -63,3 +63,27 @@ The bare loop cannot replay journal events, has no policy gate, and exceeds the 
 5. No external service, model, credentials, or capability benchmark was used.
 
 These limitations prevent an aggregate "LOOM wins" conclusion. The evidence supports only the listed deterministic engineering observations.
+
+## Real-model comparison attempt (2026-02-06)
+
+The requested real-model phase was attempted after syncing with `origin/main`. Credentials were read from `/home/ubuntu/.tryon-prod.env` into the process environment only; the key value was never printed, persisted, or committed. No API key or secret is present in this report.
+
+### Smoke gate
+
+| Item | Result |
+|---|---|
+| Endpoint | `https://sub2api.chengying-she.top/v1` |
+| Models attempted | `gpt-6.2-sol`, `gpt-5.6-sol` |
+| Requests | 1 per model (minimal smoke prompt) |
+| `gpt-6.2-sol` response | HTTP 403, body `error code: 1010` |
+| `gpt-5.6-sol` response | HTTP 403, body `error code: 1010` |
+| Successful model calls | 0 |
+| Estimated model cost | ¥0 (no successful completion; provider did not return usage) |
+| Expanded task set | **Not run**: smoke gate failed before any benchmark task |
+| Total call count | 2 attempted, 0 successful |
+
+Because both smoke calls were rejected by the endpoint, it would be misleading to fabricate the requested ≥20-task, ≥3-repetition metrics. Therefore task success, unapproved writes, overspend, duplicate side effects, replay consistency, token/cost, latency, variance, and failure samples for a real model are **not measured**. The real-model comparison is inconclusive rather than a win or loss for either configuration.
+
+### Local verification after the attempt
+
+The deterministic validation script completed and produced its normal output. The full test suite reported **59 passed, 1 failed**; the pre-existing/environment-sensitive failure was `tests/extensions/test_registry_sandbox.py::test_local_sandbox_timeout_and_path_allowlist`, where the test invokes `python` but this environment exposes only the versioned interpreter (`FileNotFoundError: [Errno 2] No such file or directory: 'python'`). No source or test files were changed for this run.
