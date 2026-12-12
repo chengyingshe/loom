@@ -2,25 +2,84 @@
 
 <p align="center"><img src="docs/design/loom-icon.png" width="120" alt="LOOM logo"></p>
 
-**LOOM is a minimal, extensible agent runtime that weaves agents into workflows: a tiny core loop, composable orchestration, ready-made harnesses, MCP/Skills extensions, and a visual studio — every run replayable, gated, and budgeted.**
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-LOOM 是一个极简可扩展的 Agent 运行时，像织机一样把 Agent 编织进工作流：极小核心 loop、可编排的确定性流程、开箱即用的 harness 预设、MCP/Skills 扩展与可视化 Studio，每一次运行都可重放、可门禁、有预算。
+**LOOM is a minimal, extensible agent runtime that weaves agents into workflows.**
 
-- **Replayable** — journal records every nondeterministic event; replay is byte-for-byte consistent, usable in CI and evals.
-- **Gated** — code-enforced Policy (Allow / Deny / RequireApproval); what you approve is exactly what executes.
-- **Budgeted** — hard limits on steps, tokens, cost, wall time and per-tool calls; overruns terminate structurally and can resume.
+Like a loom weaving weft through warp, LOOM weaves agent runs through deterministic workflow structure: a tiny core loop, composable orchestration, ready-made harness presets, MCP/Skills extensions, and a visual studio. Every run is **replayable, gated, and budgeted**.
 
-## Status
+## Why it exists
 
-Early development (P0: Core + Workflow). Design documents live in [`docs/design/`](docs/design/):
-[PRD](docs/design/loom-prd-20261212.md) ·
-[Complete design](docs/design/loom-complete-design-20261212.md) ·
-[WorkflowSpec IR](docs/design/loom-workflow-ir-design-20261212.md) ·
-[Benchmark plan](docs/design/loom-benchmark-plan-20261212.md) ·
-[Development plan](docs/design/loom-dev-plan-20261212.md)
+The hard part of production agents is not one model call, but everything around it: long-running execution that survives crashes, write operations that must not run unapproved, token budgets that must not silently blow up, and trajectories you can replay in CI when something goes wrong. Most frameworks optimize for demos; LOOM optimizes for those engineering guarantees, with a core small enough to read in an afternoon.
 
-Package name on PyPI: `loomai` (`import loom`). Python >= 3.11.
+## Design principles
+
+- **Replayable:** the journal records every nondeterministic event (model outputs, tool results, human decisions, clock, IDs); replay is byte-for-byte consistent and usable in CI and evals.
+- **Gated:** code-enforced Policy returns Allow / Deny / RequireApproval. Approval shows validated arguments — what you approve is exactly what executes. Prompts are never the security boundary.
+- **Budgeted:** hard limits on steps, tokens, cost, wall time, and per-tool calls, declared by the caller. Overruns terminate structurally and can resume; there is no hidden small cap in the kernel.
+- **Minimal core, layered growth:** Core stays under 3,000 lines with a single runtime dependency (Pydantic). Workflow orchestration, harness presets, MCP/Skills, and the visual Studio are layers on top, never inside the loop.
+- **One IR, three entrances:** code Builder, visual canvas, and presets all produce the same WorkflowSpec; layout never affects the semantic hash, so workflows live in git and CI like code.
+
+## Architecture
+
+| Layer | Responsibility |
+| --- | --- |
+| `loom.core` | Async agent loop, typed Tool contract, event stream, Policy gate, Budget ledger, journal/checkpoint, deferred approval, replay/fork, narrow Model protocol. |
+| `loom.workflow` | WorkflowSpec IR, static validation, deterministic Runner, node checkpointing, pause/resume, Builder API and code export. |
+| `loom.harness` | Ready-made presets (`simple_agent`, `deep_agent`, `coding_agent`, `research_agent`) assembled from middleware: planning, filesystem memory, subagents, summarization. *(planned, P1)* |
+| `loom.extensions` | MCP client/server, Skills (`SKILL.md`) loading, three-tier trust with hash pinning for external tools. *(planned, P1)* |
+| Studio | Visual editor/debugger for WorkflowSpec: import existing Python agent code via AST, drag-and-drop orchestration, export a runnable Python script. *(planned, P2)* |
+
+## Quick start
+
+Requires Python 3.11 or newer. LOOM is in early development (P0: Core + Workflow); install from source:
+
+```bash
+git clone https://github.com/chengyingshe/loom.git
+cd loom
+uv sync --extra dev
+uv run python examples/01_hello_agent.py   # zero-key, deterministic ScriptedModel
+uv run --extra dev pytest -x -q
+```
+
+The smallest agent:
+
+```python
+from loom import Budget, ScriptedModel, simple_agent, tool
+
+@tool(side_effect="read")
+async def search(query: str) -> list[str]:
+    """Return a small set of search results."""
+    return [f"result for {query}"]
+
+agent = simple_agent(model=ScriptedModel([...]), tools=[search],
+                     budget=Budget(tokens=20_000, steps=10))
+result = await agent.run("查一下 LOOM 框架的设计要点")
+```
+
+Examples are executable specifications, written before the framework they exercise:
+
+- `examples/01_hello_agent.py` — minimal core, tool contract, budget termination.
+- `examples/02_approval_agent.py` — write-tool approval: pause, approve, resume; reject and replan.
+- `examples/03_research_workflow.py` — Builder orchestration with parallel join, gate retry, human approval; JSON spec hashes identically.
+
+## Documentation
+
+The bilingual documentation is published at [LOOM documentation](https://chengyingshe.github.io/loom/). Start with the [English quickstart](https://chengyingshe.github.io/loom/en/quickstart/) or [中文快速开始](https://chengyingshe.github.io/loom/zh/quickstart/).
+
+Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete design, WorkflowSpec IR, benchmark plan, and development plan.
+
+## Status and roadmap
+
+- **P0 Core + Workflow** — in progress. Exit gate: Examples 1–3 green, crash recovery with zero duplicate side effects, replay consistent across 100 runs.
+- **P1 Harness + Extensions** — presets, MCP/Skills, three-tier trust; first self-use validation is an outreach agent with human-confirmed sending.
+- **P2 Studio** — AST import, canvas orchestration, script export.
+- **P3 Release** — `loomai` on PyPI (`import loom`), benchmark comparison against mainstream harnesses with pre-registered methodology.
+
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), run the test suite, and keep the core small: new capability belongs in a layer above the loop unless an Example proves it must be inside.
 
 ## License
 
-Apache-2.0
+Apache-2.0 © Maxime SHE. See [LICENSE](LICENSE).

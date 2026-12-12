@@ -1,0 +1,85 @@
+# LOOM
+
+<p align="center"><img src="docs/design/loom-icon.png" width="120" alt="LOOM logo"></p>
+
+[English](README.md) | [简体中文](README.zh-CN.md)
+
+**LOOM 是一个极简可扩展的 Agent 运行时，像织机一样把 Agent 编织进工作流。**
+
+经线是确定性的 workflow 结构，纬线是 Agent 运行：极小核心 loop、可编排的确定性流程、开箱即用的 harness 预设、MCP/Skills 扩展与可视化 Studio。每一次运行都**可重放、可门禁、有预算**。
+
+## 为什么做它
+
+生产级 Agent 的难点不在一次模型调用，而在它周围的一切：长任务崩溃后能恢复、写操作未经批准绝不执行、token 预算不能悄悄爆掉、出问题时轨迹能在 CI 里重放。多数框架为 demo 优化，LOOM 为这些工程保证优化，同时核心小到一个下午能读完。
+
+## 设计原则
+
+- **可重放（Replayable）**：journal 记录全部非确定性事件（模型输出、工具结果、人工决定、时钟、ID），重放逐字节一致，可进 CI 与 eval。
+- **可门禁（Gated）**：代码层 Policy 返回 Allow / Deny / RequireApproval；审批展示的是已校验参数——你批准的正是将要执行的。Prompt 永远不是安全边界。
+- **有预算（Budgeted）**：步数、token、费用、墙钟、单工具调用的硬上限由调用方声明；超限结构化终止且可续跑，内核不藏小上限。
+- **极小核心、分层生长**：Core 控制在 3000 行内、运行时仅依赖 Pydantic；编排、预设、MCP/Skills、Studio 都是上层，不进 loop。
+- **一个 IR、三个入口**：代码 Builder、可视化画布、预设产出同一份 WorkflowSpec；布局不影响语义 hash，工作流像代码一样进 git 与 CI。
+
+## 架构
+
+| 层 | 职责 |
+| --- | --- |
+| `loom.core` | async Agent loop、类型化 Tool 契约、事件流、Policy 门禁、Budget 账本、journal/checkpoint、deferred 审批、replay/fork、Model 窄协议。 |
+| `loom.workflow` | WorkflowSpec IR、静态校验、确定性 Runner、节点级 checkpoint、暂停恢复、Builder API 与代码导出。 |
+| `loom.harness` | 开箱预设（`simple_agent`、`deep_agent`、`coding_agent`、`research_agent`），由 middleware 组装：规划、文件系统记忆、子 agent、摘要压缩。（规划中，P1） |
+| `loom.extensions` | MCP client/server、Skills（`SKILL.md`）加载、外部工具三级信任与 hash 锁定。（规划中，P1） |
+| Studio | WorkflowSpec 可视化编辑/调试：AST 导入已有 Python Agent 代码、拖拽编排、导出可运行 Python 脚本。（规划中，P2） |
+
+## 快速开始
+
+需要 Python 3.11 或更新。LOOM 处于早期开发（P0：Core + Workflow），从源码安装：
+
+```bash
+git clone https://github.com/chengyingshe/loom.git
+cd loom
+uv sync --extra dev
+uv run python examples/01_hello_agent.py   # 零 key，确定性 ScriptedModel
+uv run --extra dev pytest -x -q
+```
+
+最小 Agent：
+
+```python
+from loom import Budget, ScriptedModel, simple_agent, tool
+
+@tool(side_effect="read")
+async def search(query: str) -> list[str]:
+    """Return a small set of search results."""
+    return [f"result for {query}"]
+
+agent = simple_agent(model=ScriptedModel([...]), tools=[search],
+                     budget=Budget(tokens=20_000, steps=10))
+result = await agent.run("查一下 LOOM 框架的设计要点")
+```
+
+Examples 是可执行规格，先于框架实现编写：
+
+- `examples/01_hello_agent.py` — 极小核心、Tool 契约、预算终止。
+- `examples/02_approval_agent.py` — 写工具审批：停驻、批准、续跑；拒绝后改道。
+- `examples/03_research_workflow.py` — Builder 编排：并行汇聚、gate 重试、人工确认；JSON spec 同 hash。
+
+## 文档
+
+双语文档发布在 [LOOM 文档站](https://chengyingshe.github.io/loom/)，从[中文快速开始](https://chengyingshe.github.io/loom/zh/quickstart/)或 [English quickstart](https://chengyingshe.github.io/loom/en/quickstart/) 开始。
+
+设计文档在 [`docs/design/`](docs/design/)：PRD、完整设计、WorkflowSpec IR、评测计划、开发计划。
+
+## 状态与路线图
+
+- **P0 Core + Workflow** — 进行中。出口门：Example 1–3 全绿、崩溃恢复零重复副作用、replay 100 次一致。
+- **P1 Harness + 扩展** — 预设、MCP/Skills、三级信任；首个自用验证为人工确认发送的自动建联 Agent。
+- **P2 Studio** — AST 导入、画布编排、脚本导出。
+- **P3 发布** — PyPI 包 `loomai`（`import loom`），与主流 harness 的预注册评测对比。
+
+## 参与贡献
+
+先读 [CONTRIBUTING.md](CONTRIBUTING.md)，跑通测试，并守住核心体量：新能力默认放 loop 之上的层，除非有 Example 证明它必须在里面。
+
+## 许可证
+
+Apache-2.0 © Maxime SHE，见 [LICENSE](LICENSE)。

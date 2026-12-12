@@ -1,29 +1,63 @@
 site_name: LOOM
-site_description: Replayable, gated, budgeted agent workflows
-site_url: https://loom.maxime-she.site
+site_description: Minimal extensible agent runtime — replayable, gated, budgeted
+site_url: https://chengyingshe.github.io/loom/
 repo_url: https://github.com/chengyingshe/loom
-
+repo_name: chengyingshe/loom
+docs_dir: docs
+exclude_docs: |
+  design/
 theme:
   name: material
   language: en
+  logo: assets/loom-icon.png
   features:
-    - navigation.instant
     - navigation.sections
+    - navigation.tabs
     - content.code.copy
-
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
 plugins:
   - search
-
+  - i18n:
+      docs_structure: folder
+      languages:
+        - locale: en
+          default: true
+          name: English
+          build: true
+        - locale: zh
+          name: 简体中文
+          build: true
+          nav_translations:
+            Home: 首页
+            Quickstart: 快速开始
+            Concepts: 核心概念
+            Reference: 参考
+            Modules: 模块
+            Gates: 门禁与验收
+          theme:
+            language: zh
+nav:
+  - Home: en/index.md
+  - Quickstart: en/quickstart.md
+  - Concepts: en/concepts.md
+  - Reference:
+      - Modules: en/reference/modules.md
+      - Gates: en/reference/gates.md
 markdown_extensions:
   - admonition
   - pymdownx.highlight
   - pymdownx.superfences
   - pymdownx.tabbed:
       alternate_style: true
-
-nav:
-  - Home: index.md
-  - English:
-      - Quickstart: en/quickstart.md
-  - 中文:
-      - 快速开始: zh/quickstart.md
+  - toc:
+      permalink: true
