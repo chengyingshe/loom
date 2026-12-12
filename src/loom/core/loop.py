@@ -1,0 +1,96 @@
+"""Agent loop: model turns, validated tool execution, and structured stops."""
+import asyncio
+from dataclasses import dataclass, field
+from typing import Any
+from .budget import UsageLedger
+from .context import RunContext
+from .errors import Deferred, PolicyDenied, BudgetExceeded
+from .events import EventStream
+from .middleware import MiddlewareStack
+from .model import Model, ModelEvent, ModelRequest
+from .policy import Policy
+from .registry import ToolRegistry
+from .types import Action, StopReason
+
+@dataclass(frozen=True)
+class DeferredToolRequest:
+    name: str
+    validated_args: dict[str, Any]
+    action: Action
+
+@dataclass(frozen=True)
+class DeferredToolRequests:
+    requests: list[DeferredToolRequest]
+    validated_args: list[dict[str, Any]]
+    pause_token: str
+    resume: Any = None
+
+@dataclass
+class LoopResult:
+    output: str = ""
+    usage: Any = None
+    stop_reason: StopReason | None = None
+    events: tuple[Any, ...] = ()
+
+class AgentLoop:
+    def __init__(self, model: Model, registry: ToolRegistry, *, policy: Policy | None = None,
+                 ledger: UsageLedger | None = None, context: RunContext | None = None,
+                 middleware: MiddlewareStack | None = None):
+        self.model, self.registry = model, registry
+        self.policy, self.ledger = policy or Policy(), ledger or UsageLedger(__import__('loom').Budget()),
+        self.context, self.middleware = context or RunContext(), middleware or MiddlewareStack()
+        self.messages: list[dict[str, Any]] = []
+        self._pending: dict[str, list[DeferredToolRequest]] = {}
+        self._turn = 0
+
+    async def run(self, prompt: str) -> LoopResult | DeferredToolRequests:
+        await self.middleware.before_run(self.context, prompt)
+        self.messages.append({"role": "user", "content": prompt})
+        result = await self._run_loop()
+        await self.middleware.after_run(self.context, result)
+        return result
+
+    async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult:
+        pending = self._pending.pop(token)
+        if not approve:
+            self.messages.extend({"role": "tool", "content": f"rejected: {reason}"} for _ in pending)
+        else:
+            outputs = await self._execute(pending)
+            self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
+        return await self._run_loop()
+
+    async def _run_loop(self) -> LoopResult | DeferredToolRequests:
+        while True:
+            self._turn += 1
+            self.ledger.reserve_step()
+            request = ModelRequest(self.messages, self.registry.schemas())
+            await self.middleware.before_model(self.context, request)
+            events = [event async for event in self.model.complete(request)]
+            await self.middleware.after_model(self.context, events)
+            calls = [e for e in events if e.kind == "tool_call"]
+            if calls:
+                pending: list[DeferredToolRequest] = []
+                immediate: list[DeferredToolRequest] = []
+                for event in calls:
+                    tool = self.registry.get(event.tool_name or "")
+                    args = dict(event.tool_args)
+                    action = Action(kind="tool", name=tool.name, args={**args, "side_effect": tool.side_effect})
+                    decision = "require_approval" if tool.requires_approval else self.policy.check(action)
+                    if decision == "deny": raise PolicyDenied(f"tool denied: {tool.name}")
+                    item = DeferredToolRequest(tool.name, args, action)
+                    (pending if decision == "require_approval" else immediate).append(item)
+                if pending:
+                    token = self.context.make_id(); self._pending[token] = pending
+                    return DeferredToolRequests(pending, [p.validated_args for p in pending], token, self.resume)
+                outputs = await self._execute(immediate)
+                self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
+                continue
+            text = "".join(e.text for e in events if e.kind == "text")
+            result = LoopResult(output=text, usage=self.ledger.usage, events=self.context.events.events)
+            return result
+
+    async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
+        async def one(item: DeferredToolRequest) -> Any:
+            self.ledger.reserve_step(item.name)
+            return await self.registry.get(item.name).call(**item.validated_args)
+        return await asyncio.gather(*(one(item) for item in items))
