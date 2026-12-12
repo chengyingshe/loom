@@ -12,10 +12,12 @@ class OpenAICompatibleModel:
     """Small Chat Completions adapter; transport is injectable for unit tests."""
 
     def __init__(self, *, base_url: str, api_key: str | None, model: str,
-                 transport: Callable[..., Any] | None = None):
+                 transport: Callable[..., Any] | None = None,
+                 user_agent: str = "LOOM/0.0.1"):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.model = model
+        self.user_agent = user_agent
         self.transport = transport or self._http_transport
 
     async def complete(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
@@ -49,6 +51,7 @@ class OpenAICompatibleModel:
     def _http_transport(self, url: str, payload: dict[str, Any], api_key: str) -> dict[str, Any]:
         body = json.dumps(payload).encode()
         request = Request(url, data=body, method="POST", headers={
-            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
+            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
+            "User-Agent": self.user_agent})
         with urlopen(request) as response:  # nosec B310: caller-selected compatible endpoint
             return json.loads(response.read())
