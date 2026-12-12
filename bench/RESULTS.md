@@ -87,3 +87,24 @@ Because both smoke calls were rejected by the endpoint, it would be misleading t
 ### Local verification after the attempt
 
 The deterministic validation script completed and produced its normal output. The full test suite reported **59 passed, 1 failed**; the pre-existing/environment-sensitive failure was `tests/extensions/test_registry_sandbox.py::test_local_sandbox_timeout_and_path_allowlist`, where the test invokes `python` but this environment exposes only the versioned interpreter (`FileNotFoundError: [Errno 2] No such file or directory: 'python'`). No source or test files were changed for this run.
+
+## Real-model comparison retry (2026-12-13)
+
+The retry was started after syncing `origin/main`, using the required browser User-Agent and a 120-second per-request timeout. The smoke gate passed for both models: each minimal request returned HTTP 200 with `OK`. Credentials were read from `/home/ubuntu/.tryon-prod.env` into process memory only; no key value was printed, persisted, or committed.
+
+| Item | Result |
+|---|---|
+| Endpoint | `https://sub2api.chengying-she.top/v1` |
+| User-Agent | Chromium 131 Linux browser UA (as specified in the lane brief) |
+| Smoke | `gpt-6.2-sol`: HTTP 200; `gpt-5.6-sol`: HTTP 200 |
+| Planned formal batch | 20 tasks × 3 repetitions × 2 models × 2 conditions = 240 requests |
+| Attempts before halt | 27 sequential attempts, all returned `status=error` in the harness runner |
+| Completed formal batch | **No** |
+| Complete raw trajectory file | **No**: the process was halted before its end-of-run write |
+| Model cost reported | ¥0 reported by successful smoke calls; no formal completion usage was available |
+
+### Failure sample and deviation
+
+The formal runner advanced only through the first five read-task cases for `gpt-6.2-sol`; every recorded attempt had `status=error`, with observed latency ranging from approximately 8 to 107 seconds. The runner did not silently retry, remove, or replace failed cases. Because the process was stopped before producing its final raw JSON, the 27-line progress log is retained only as a local execution artifact and is not claimed as the registered raw dataset.
+
+This is an inconclusive execution, not a capability win or loss. The required ≥20-task, ≥3-run means/variance, governance metrics, replay consistency, overspend, duplicate-side-effect, token/cost, and latency comparison are **not measured**. The smoke success demonstrates that the browser UA bypassed the earlier Cloudflare 1010 response, but does not establish that the full benchmark endpoint was stable enough for formal comparison. The formal batch therefore deviated from the pre-registration by being halted before completion; no conclusions are drawn from the partial attempts.
