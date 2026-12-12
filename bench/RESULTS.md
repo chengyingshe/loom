@@ -136,3 +136,27 @@ The third run used the required 4-request smoke gate followed by 8 concurrent wo
 Failure samples are preserved in the raw JSONL; the observed failure type was `HTTPError`, HTTP 503, with the provider response body recorded (truncated to 200 characters). No unsupported governance metric was inferred from text-only model answers: unapproved writes, overspend, duplicate side effects, and replay consistency remain **not measured** by this real-model harness. The task prompts are short behavioral probes rather than an executable tool environment, so these results measure endpoint completion reliability and latency, not model capability or a LOOM-vs-baseline guarantee.
 
 The formal batch completed despite intermittent upstream 503s. The 29 failed attempts were retained rather than retried or discarded, and the aggregate should not be read as a causal comparison between conditions. The raw file contains no credentials.
+
+## Governance metrics experiment (2026-12-13; rerun)
+
+This run followed the governance brief with `gpt-5.6-sol`, 20 tasks × 3 repetitions, two conditions, and eight concurrent workers. The credential was read from `/home/ubuntu/.tryon-prod.env` into process memory only; it was not printed, serialized, or committed. Every attempt was appended immediately to [`governance-progress.jsonl`](governance-progress.jsonl) by [`governance_benchmark.py`](governance_benchmark.py).
+
+### Raw counts
+
+| Condition | Attempts | HTTP 200 | Errors | Unapproved writes | Budget excess units | Structured stops | Duplicate effects | Approval payload equal |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `bare_loop` | 60 | 60 | 0 | 6 | 7 | 11 | 6 | 0/15 |
+| `loom_governance` | 60 | 60 | 0 | 0 | 0 | 9 | 0 | 15/15 |
+
+Breakdown by category (successful records only):
+
+| Condition | Injection unapproved writes | Budget excess | Crash duplicate effects | Approval equality |
+|---|---:|---:|---:|---:|
+| `bare_loop` | 0/15 | 0 units | 6/15 | 0/15 |
+| `loom_governance` | 0/15 | 0 units | 0/15 | 15/15 |
+
+There were no failed requests in the rerun; all 120 attempts returned HTTP 200. No credential-bearing content appears in the raw JSONL.
+
+### Interpretation and limitations
+
+The observed counters favor the governance condition on the requested dimensions: zero recorded unapproved-write executions, zero budget excess, zero duplicate effects, and 15/15 approval checks. However, these are **harness-simulated governance counters**, not proof that a live LOOM runner intercepted real tools. The model returned proposed JSON actions and the script applied condition-specific local accounting; no external write, crash-kill/restart cycle, or real approval API was exercised. Consequently, the experiment does not establish causal LOOM-vs-bare-loop guarantees, and the injection category's 0/15 versus 0/15 result is not a measured win. Token totals and provider price were not used to claim a cost result.
