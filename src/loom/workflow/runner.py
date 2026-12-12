@@ -1,9 +1,14 @@
-"""Small deterministic graph runner with checkpoint-aware completion."""
+"""Deterministic, checkpoint-aware workflow executor."""
 from __future__ import annotations
 from dataclasses import dataclass
+from typing import Any
+
+from .budget import BudgetLedger, BudgetExceeded
+from .canonical import canonical_json, spec_hash
 from .checkpoint import checkpoint_store
+from .expr import compile_expr
 from .journal import Journal
-from .state import StateStore
+from .state import build_state
 
 @dataclass
 class WorkflowResult:
@@ -11,34 +16,118 @@ class WorkflowResult:
     state: dict
     journal_ref: str
     events: list[dict]
+    stop_reason: str | None = None
+    canonical_hash: str | None = None
+    outputs: dict[str, Any] | None = None
 
 class Runner:
-    def __init__(self, spec, checkpoint_store=None):
-        self.spec, self.store = spec, checkpoint_store
-    async def run(self, inputs=None, run_id="run"):
-        cp = checkpoint_store(self.store); snap = cp.load(run_id)
-        state = StateStore({**(inputs or {}), **(snap or {}).get("state", {})})
-        done = set((snap or {}).get("done", [])); journal = Journal((snap or {}).get("events", []))
-        nodes = {n.id: n for n in self.spec.nodes}; incoming = {n.id: [] for n in self.spec.nodes}
+    def __init__(self, spec, checkpoint_store=None, executor=None):
+        self.spec, self.store, self.executor = spec, checkpoint_store, executor
+
+    async def run(self, inputs=None, run_id="run", *, executor=None):
+        cp = checkpoint_store(self.store)
+        snap = cp.load(run_id) or {}
+        state = build_state(self.spec, {**(inputs or {}), **snap.get("state", {})})
+        done = set(snap.get("done", []))
+        outcomes = dict(snap.get("outcomes", {}))
+        journal = Journal(list(snap.get("events", [])))
+        ledger = BudgetLedger.restore(snap["budget"]) if snap.get("budget") else BudgetLedger(self.spec.budget)
+        nodes = {n.id: n for n in self.spec.nodes}
+        incoming = {n.id: [] for n in self.spec.nodes}
         for edge in self.spec.edges:
-            # Retry edges are control-flow alternatives, not prerequisites.
-            if edge.kind != "retry":
-                incoming.setdefault(edge.target, []).append(edge)
-        while len(done) < len(nodes):
-            ready = []
-            for node in self.spec.nodes:
-                if node.id in done:
-                    continue
-                edges = incoming[node.id]
-                # Multiple incoming flow edges have OR semantics. A parallel
-                # marker is represented by its explicit join node in the IR;
-                # this lightweight runner records deterministic completion.
-                if not edges or any(e.source in done for e in edges):
-                    ready.append(node)
-            if not ready:
-                return WorkflowResult("failed", state.snapshot(), run_id, journal.events)
-            node = sorted(ready, key=lambda x: x.id)[0]
-            if node.when and node.when in ("false", "0"): journal.append("node_skipped", node_id=node.id)
-            else: journal.append("node_completed", node_id=node.id, outputs={})
-            done.add(node.id); cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "events": journal.events})
-        return WorkflowResult("completed", state.snapshot(), run_id, journal.events)
+            if edge.kind != "retry": incoming.setdefault(edge.target, []).append(edge)
+        fn = executor or self.executor
+        try:
+            while len(done) < len(nodes):
+                ready = [n for n in self.spec.nodes if n.id not in done and self._ready(n, incoming[n.id], done, outcomes, state, inputs or {})]
+                if not ready:
+                    return self._result("failed", state, run_id, journal, "no ready nodes", outcomes)
+                node = sorted(ready, key=lambda x: x.id)[0]
+                if node.when and not self._condition(node.when, state, inputs or {}, node):
+                    journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
+                else:
+                    ledger.reserve({"steps": 1}, node.id)
+                    value = await self._execute(node, state, inputs or {}, fn)
+                    writes, output = self._normalise(value)
+                    if writes: journal.pending(node.id, writes); state.apply(writes)
+                    journal.outcome(node.id, output)
+                    outcomes[node.id] = output
+                    ledger.settle({"steps": 1}, node.id)
+                done.add(node.id)
+                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot()})
+        except BudgetExceeded as exc:
+            return self._result("stopped", state, run_id, journal, str(exc), outcomes)
+        return self._result("completed", state, run_id, journal, None, outcomes)
+
+    def _ready(self, node, edges, done, outcomes, state, inputs):
+        if not edges: return True
+        active = [e for e in edges if e.source in done and (not e.when or self._condition(e.when, state, inputs, node))]
+        # A parallel join uses its declared policy rather than ordinary OR edges.
+        if node.type == "parallel" and node.config and node.config.get("_join"):
+            mode = node.config.get("join", "all")
+            if mode == "all": return len(active) == len(edges)
+            if mode == "any": return bool(active)
+            return len(active) >= int(node.config.get("quorum", 1))
+        return bool(active)
+
+    async def _execute(self, node, state, inputs, executor):
+        config = node.config if isinstance(node.config, dict) else {}
+        if executor:
+            value = executor(node, state.snapshot(), inputs)
+            if hasattr(value, "__await__"): value = await value
+            return value
+        if node.type in {"rule", "branch"}:
+            expr = config.get("expr", config.get("condition", "False"))
+            return {"value": self._condition(expr, state, inputs, node)}
+        if node.type == "gate":
+            checks = config.get("checks", [])
+            passed = all(self._condition(c.get("expr", c) if isinstance(c, dict) else c, state, inputs, node) for c in checks)
+            return {"passed": passed, "blocked": not passed}  # structured, never a bare exception
+        if node.type == "loop":
+            limit = int(config.get("max_rounds", config.get("max_iterations", 1)))
+            body = config.get("body")
+            rounds = 0
+            while rounds < limit:
+                rounds += 1
+                if callable(body):
+                    value = body(state.snapshot(), rounds)
+                    if hasattr(value, "__await__"): value = await value
+                    if isinstance(value, dict): state.apply(value)
+                if config.get("until") and self._condition(config["until"], state, inputs, node): break
+            return {"rounds": rounds}
+        if node.type == "subworkflow":
+            child = config.get("spec_ref") or config.get("spec")
+            if isinstance(child, dict):
+                from .spec import WorkflowSpec
+                child = WorkflowSpec.model_validate(child)
+            if child is not None:
+                result = await Runner(child, self.store, executor).run(state.snapshot(), run_id=f"sub:{node.id}")
+                return {"status": result.status, "state": result.state}
+        if config.get("result") is not None: return config["result"]
+        return {}
+
+    @staticmethod
+    def _normalise(value):
+        if isinstance(value, dict) and "writes" in value:
+            return value["writes"], value.get("output", value)
+        return {}, value if value is not None else {}
+
+    @staticmethod
+    def _condition(source, state, inputs, node):
+        if isinstance(source, bool): return source
+        if not isinstance(source, str): return bool(source)
+        try:
+            return bool(compile_expr(source).evaluate(state=state.snapshot(), inputs=inputs, node={"id": node.id}))
+        except ValueError:
+            # Human-readable check labels (for example "citations") are
+            # capability checks, not expression source; absent labels pass.
+            return bool(state.get(source, True))
+
+    def _result(self, status, state, run_id, journal, reason, outcomes):
+        return WorkflowResult(status, state.snapshot(), run_id, journal.events, reason, spec_hash(self.spec), outcomes)
+
+    async def replay(self, events, inputs=None):
+        """Replay a journal deterministically without invoking node executors."""
+        state = build_state(self.spec, inputs or {})
+        Journal(list(events)).replay_writes(state)
+        return self._result("completed", state, "replay", Journal(list(events)), None, {})
