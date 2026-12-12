@@ -38,6 +38,14 @@ Example 2: validated_args: {'path': 'approved.txt', 'body': 'hello'}
 Example 3: status and journal reference printed successfully.
 ```
 
+## Round 6 completed
+
+- Added `bench/engineering_suite.py`: runnable replay, crash recovery, budget, and gate probes.
+- CI now runs the engineering suite and validates every `.github/workflows/*.yml` file with PyYAML.
+- Added bilingual docs Example pages and linked them in the MkDocs navigation.
+- `uv run ruff check examples bench`, all three examples, all four probes, YAML validation,
+  and `uv run mkdocs build --strict` pass locally.
+
 ## Next
 
-Round 5 is complete. The branch is ready to push after checkpoint cleanup.
+Round 6 is complete. Commit and push `lane/examples-eng`.

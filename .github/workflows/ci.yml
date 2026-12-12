@@ -24,6 +24,17 @@ jobs:
         run: PYTHONPATH=src uv run python examples/02_approval_agent.py
       - name: Run Example 3
         run: PYTHONPATH=src uv run python examples/03_research_workflow.py
+      - name: Run engineering probes
+        run: PYTHONPATH=src uv run python bench/engineering_suite.py
+      - name: Validate workflow syntax
+        run: |
+          uv run --with pyyaml python - <<'PY'
+          import pathlib
+          import yaml
+          for path in pathlib.Path('.github/workflows').glob('*.yml'):
+              yaml.safe_load(path.read_text())
+              print(f'valid: {path}')
+          PY
       - name: Enforce core size and dependency budget
         run: |
           test "$(find src/loom -name '*.py' -print0 | xargs -0 cat | wc -l)" -lt 3000
