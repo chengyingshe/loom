@@ -1,0 +1,74 @@
+import pytest
+from loom.workflow import (BudgetSpec, EdgeSpec, FileCheckpointStore, MemoryCheckpointStore,
+                           NodeBase, Runner, WorkflowSpec)
+
+
+def spec(nodes, edges=(), budget=None, state=None):
+    return WorkflowSpec(name="runner_test", entry=nodes[0].id, nodes=nodes,
+                        edges=list(edges), budget=budget, state=state or {})
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("join", "quorum", "branch_count", "expected"), [("all", None, 3, True), ("any", None, 3, True), ("quorum", 2, 3, True), ("quorum", 3, 2, False)])
+async def test_join_modes(join, quorum, branch_count, expected):
+    branches = [NodeBase(id=f"b{i}", type="rule") for i in range(branch_count)]
+    j = NodeBase(id="join", type="parallel", config={"_join": "join", "join": join, "quorum": quorum})
+    edges = [EdgeSpec(source=b.id, target="join") for b in branches]
+    result = await Runner(spec(branches + [j], edges)).run()
+    assert ("join" in result.outputs) is expected
+    assert result.status == ("completed" if expected else "failed")
+
+@pytest.mark.asyncio
+async def test_loop_budget_declared_and_subworkflow_frame():
+    child = spec([NodeBase(id="child", type="rule", config={"expr": "True"})])
+    nodes = [NodeBase(id="loop", type="loop", config={"max_rounds": 2, "body": {}}),
+             NodeBase(id="sub", type="subworkflow", config={"spec_ref": child.model_dump()})]
+    result = await Runner(spec(nodes, [EdgeSpec(source="loop", target="sub")] )).run()
+    assert result.status == "completed"
+    assert result.outputs["loop"]["rounds"] == 2
+    assert result.outputs["sub"]["status"] == "completed"
+
+@pytest.mark.asyncio
+async def test_rule_branch_and_gate_are_structured():
+    nodes = [NodeBase(id="rule", type="rule", config={"expr": "state.value > 1"}),
+             NodeBase(id="gate", type="gate", config={"checks": [{"expr": "state.value == 2"}]})]
+    result = await Runner(spec(nodes, [EdgeSpec(source="rule", target="gate")])).run({"value": 2})
+    assert result.status == "completed"
+    assert result.outputs["rule"]["value"] is True
+    assert result.outputs["gate"]["passed"] is True
+
+@pytest.mark.asyncio
+async def test_checkpoint_crash_resume_does_not_repeat_completed_node():
+    calls = []
+    nodes = [NodeBase(id="first", type="agent"), NodeBase(id="second", type="agent")]
+    store = MemoryCheckpointStore()
+    def crashing(node, state, inputs):
+        calls.append(node.id)
+        if node.id == "second" and calls.count("second") == 1: raise RuntimeError("simulated crash")
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    runner = Runner(spec(nodes, [EdgeSpec(source="first", target="second")]), store, crashing)
+    with pytest.raises(RuntimeError): await runner.run(run_id="crash")
+    result = await runner.run(run_id="crash")
+    assert calls == ["first", "second", "second"]
+    assert result.state == {"first": 1, "second": 1}
+
+@pytest.mark.asyncio
+async def test_replay_is_identical():
+    nodes = [NodeBase(id="a", type="agent", config={"result": {"writes": {"x": 3}}})]
+    result = await Runner(spec(nodes)).run()
+    replay = await Runner(spec(nodes)).replay(result.events)
+    assert replay.state == result.state
+    assert replay.canonical_hash == result.canonical_hash
+
+@pytest.mark.asyncio
+async def test_budget_excess_is_structured_stop():
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent")]
+    result = await Runner(spec(nodes, [EdgeSpec(source="a", target="b")], BudgetSpec(max_steps=1))).run()
+    assert result.status == "stopped"
+    assert result.stop_reason == "budget exceeded: steps"
+
+@pytest.mark.asyncio
+async def test_file_checkpoint_round_trip(tmp_path):
+    nodes = [NodeBase(id="a", type="agent", config={"result": {"writes": {"x": 1}}})]
+    result = await Runner(spec(nodes), FileCheckpointStore(tmp_path)).run(run_id="one")
+    assert result.status == "completed"
+    assert (tmp_path / "one.jsonl").exists()
