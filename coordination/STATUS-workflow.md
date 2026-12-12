@@ -1,27 +1,28 @@
 # Workflow 泳道状态
 
 ## 当前任务
-WF-T01：WorkflowSpec、节点 schema、ValueRef 基础模型。
+WF-T03–T06：canonical/hash、能力注册表、静态校验器、状态/reducer。
 
 ## 已完成
-- 建立 `loom.workflow` 包及顶层 WorkflowSpec、十类节点配置/通用字段、边、预算、策略、状态字段和 ValueRef 模型。
-- 添加 schema 正反例测试（round-trip、agent 引用互斥、quorum 约束）。
+- T01 WorkflowSpec、节点 schema、ValueRef 基础模型：`f030fac`。
+- T02 受限表达式编译器：`d0e6b48`。
+- 修复比较表达式 `in/not in` 对非容器右操作数的求值错误；GateCheck 使用 `schema_` alias=`schema` 避免遮蔽 Pydantic 属性：`dcc81ac`。
+- 纳入 `uv.lock`，锁阻塞已解除：`dcc81ac`。
+- T03 canonical JSON、节点/边排序、layout 排除、SHA-256 spec_hash、版本迁移骨架：`143ab39`。
+- T04 按名称引用的 Capability/Registry，支持 kind、side_effect、trust、sha256 锁定元数据：`129f2e8`。
+- T05 ValidationResult/17 项方向的静态检查基础（结构、可达性、表达式、注册表、预算、审批、状态字段、outputs 投影）：`129f2e8`。
+- T06 StateStore、replace/append/extend/sum reducer 与 spec state 构造：`b2af7f3`。
 
-## 测试
-- `uv run pytest -x -q tests/workflow`：首次运行正在准备 uv 环境，结果待记录。
+## 真实测试结果
+- 命令：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q tests/workflow`
+- 结果：`5 passed in 0.13s`（随后 T03–T06 增量后重复运行：`5 passed in 0.13s`）。
+- 仅有 pytest-asyncio 关于默认 fixture loop scope 的 deprecation warning，无失败。
+
+## 推送
+- 当前分支 `lane/workflow` 已推送至 origin，最新提交：`b2af7f3`。
 
 ## 阻塞
 - 无。
 
 ## 下一步
-- schema 增量已提交并推送：`f030fac`。
-- T02 受限表达式编译器已实现，含白名单函数、AST 禁止调用/下标/私有属性与测试，已提交并推送：`d0e6b48`。
-
-## 测试结果
-- `uv run pytest -x -q tests/workflow` 未能完成：uv 因其他并发 uv 进程持有 `pydantic-core` 缓存锁，等待 300 秒后退出；当前环境也没有可直接调用的 Python/pytest。已用提交前静态编译检查替代，但未冒充 pytest 通过。
-
-## 阻塞
-- 依赖缓存锁/共享 uv 进程导致真实 pytest 无法启动；需协调者在独占 uv 环境重跑。
-
-## 下一步
-- 依赖环境恢复后真实运行 `tests/workflow`，修正发现的问题，再继续 T03 canonical/hash。
+- 继续 T07 预算账本；随后 T08 journal/checkpoint（checkpoint_store 协议由本泳道定义导出），再做 T09 runner。
