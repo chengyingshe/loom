@@ -1,8 +1,8 @@
 """Three-state policy decisions and operating modes."""
-from enum import StrEnum
+from enum import Enum
 from .types import Action, Decision
 
-class PolicyMode(StrEnum):
+class PolicyMode(str, Enum):
     DEFAULT = "default"
     EXPLORE = "explore"
     DONT_ASK = "dont_ask"

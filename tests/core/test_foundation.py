@@ -12,7 +12,9 @@ def test_event_sequence():
 
 def test_tool_schema_and_registry():
     @tool()
-    async def search(query: str) -> list[str]: """Search."""
+    async def search(query: str) -> list[str]:
+        """Search."""
+        return []
     assert search.schema["properties"]["query"]["type"] == "string"
     assert ToolRegistry([search]).get("search") is search
     assert asyncio.run(search.call(query="x")) == []

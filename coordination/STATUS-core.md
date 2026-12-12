@@ -16,7 +16,8 @@ Implementing Core C02–C13 contracts on `lane/core`.
 - Added real pytest coverage for foundation contracts.
 
 ## Verification
-`pytest -x -q` (pending run before commit).
+- `uv run pytest -x -q` initially failed during collection because the environment resolved Python 3.10 while `StrEnum` requires 3.11; fixed PolicyMode to use portable `str, Enum`.
+- `PYTHONPATH=src pytest -x -q`: **4 passed** (Python 3.10 system pytest; pytest-asyncio emitted only a configuration deprecation warning).
 
 ## Blockers
 C11–C13 (middleware, loop, Agent API) remain; no cross-lane blockers.
