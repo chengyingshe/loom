@@ -4,6 +4,16 @@ from dataclasses import dataclass
 from typing import Any
 
 from .budget import BudgetLedger, BudgetExceeded
+
+
+def _capability_name(config: dict, node_type: str) -> str:
+    if node_type == "skill":
+        return config.get("tool", "")
+    if node_type == "agent":
+        return config.get("agent_ref") or config.get("preset") or "__deterministic__"
+    model = config.get("model", {})
+    return model.get("name", "") if isinstance(model, dict) else str(model)
+
 from .canonical import canonical_json, spec_hash
 from .checkpoint import checkpoint_store
 from .expr import compile_expr
@@ -100,14 +110,35 @@ class Runner:
                 raise
         if node.type in {"llm", "agent", "skill"}:
             kind = {"llm": "llm", "agent": "agent", "skill": "tool"}[node.type]
-            name = config.get("tool") if node.type == "skill" else (config.get("agent_ref") or config.get("preset") or "__deterministic__") if node.type == "agent" else (config.get("model") or {}).get("name")
+            name = _capability_name(config, node.type)
             cap = self.registry.get(name, kind)
             if cap is None and config.get("result") is not None:
                 return config["result"]
             if cap is None:
                 return {"error": {"code": "unregistered_capability", "kind": kind, "name": name}, "terminal": True}
             try:
-                value = cap.value(state.snapshot(), inputs, node)
+                value = cap.value
+                if node.type == "llm" and hasattr(value, "complete"):
+                    from loom.core import ModelRequest
+                    prompt = config.get("prompt", "")
+                    if isinstance(prompt, dict):
+                        prompt = prompt.get("user", "")
+                    events = [event async for event in value.complete(ModelRequest([{"role": "user", "content": str(prompt)}]))]
+                    if any(event.kind == "exhausted" for event in events):
+                        return {"error": {"code": "model_exhausted"}, "terminal": True}
+                    return {"text": "".join(event.text for event in events if event.kind == "text")}
+                if node.type == "agent" and hasattr(value, "run"):
+                    task = config.get("task", "")
+                    if isinstance(task, dict):
+                        task = task.get("$state", task)
+                    result = await value.run(str(state.get(task, task)))
+                    return {"text": result.output} if hasattr(result, "output") else result
+                if node.type == "skill" and hasattr(value, "call"):
+                    args = config.get("args", {})
+                    result = value.call(**(args if isinstance(args, dict) else {}))
+                    return await result if hasattr(result, "__await__") else result
+                if callable(value):
+                    value = value(state.snapshot(), inputs, node)
                 if hasattr(value, "__await__"): value = await value
                 return value
             except Exception as exc:
