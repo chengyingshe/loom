@@ -15,6 +15,9 @@ reported as indistinguishable, not as a win.
 2. Engineering suite: deterministic replay, checkpoint/fork, crash recovery,
    budget enforcement, approval safety, long-task context, workflow round-trip,
    static validation, and maintenance/size metrics (§4 of the benchmark plan).
+   `bench/engineering_suite.py` is the runnable deterministic smoke subset:
+   replay, crash recovery, budget stop, and gate enforcement. It is a CI probe,
+   not a formal comparison or performance result.
 
 Sampling seeds and the exact issue IDs will be committed before each run. Any
 replacement is recorded with reason and timestamp; no replacement is silently made.

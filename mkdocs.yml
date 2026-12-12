@@ -44,6 +44,7 @@ plugins:
             Reference: 参考
             Modules: 模块
             Gates: 门禁与验收
+            Examples: 示例
           theme:
             language: zh
 nav:
@@ -53,6 +54,7 @@ nav:
   - Reference:
       - Modules: en/reference/modules.md
       - Gates: en/reference/gates.md
+  - Examples: en/examples.md
 markdown_extensions:
   - admonition
   - pymdownx.highlight
