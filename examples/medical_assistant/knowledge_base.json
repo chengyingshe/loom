@@ -1,0 +1,9 @@
+{
+  "metadata": {"source": "LOOM demonstration data; not clinical guidance", "version": "2026-02-01"},
+  "topics": [
+    {"id": "fever", "keywords": ["发烧", "发热", "fever"], "summary": "发热常见于感染，也可能与炎症或其他因素有关。记录体温、持续时间和伴随症状。", "department": "全科/内科", "care": "持续高热、明显虚弱或症状加重时尽快就医。"},
+    {"id": "cough", "keywords": ["咳嗽", "咳", "cough"], "summary": "咳嗽可能与呼吸道感染、过敏或刺激有关。注意持续时间、痰和呼吸情况。", "department": "呼吸内科/全科", "care": "持续不缓解、喘鸣或影响睡眠时预约就医。"},
+    {"id": "medicine", "keywords": ["药", "用药", "剂量", "medicine", "medication"], "summary": "用药应以药品说明书和专业医嘱为准，关注禁忌、相互作用和重复成分。", "department": "药师/全科", "care": "不确定剂量、孕期、儿童、老人或合并多种药物时先咨询专业人员。"},
+    {"id": "checkup", "keywords": ["检查", "化验", "体检", "test"], "summary": "检查项目的用途取决于症状和病史；单项结果不能独立确诊。", "department": "全科/相关专科", "care": "请让医生结合病史、查体和检查结果解释。"}
+  ]
+}
