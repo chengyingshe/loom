@@ -1,6 +1,6 @@
 # LOOM harness validation results
 
-Run date: 2026-02-06  
+Run date: 2026-12-13  
 Branch: `lane/workflow`  
 Commit after sync: `84d724d`  
 Environment: Python 3.10.12, local checkout, `PYTHONPATH=src`, no model credentials, no network calls. Raw JSON: [`validation-run.json`](validation-run.json). Script: [`validation_suite.py`](validation_suite.py).
@@ -64,7 +64,7 @@ The bare loop cannot replay journal events, has no policy gate, and exceeds the 
 
 These limitations prevent an aggregate "LOOM wins" conclusion. The evidence supports only the listed deterministic engineering observations.
 
-## Real-model comparison attempt (2026-02-06)
+## Real-model comparison attempt (2026-12-13)
 
 The requested real-model phase was attempted after syncing with `origin/main`. Credentials were read from `/home/ubuntu/.tryon-prod.env` into the process environment only; the key value was never printed, persisted, or committed. No API key or secret is present in this report.
 
