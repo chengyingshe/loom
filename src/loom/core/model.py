@@ -6,6 +6,7 @@ from typing import Any, AsyncIterator, Protocol
 class ModelRequest:
     messages: list[dict[str, str]]
     tools: list[dict[str, Any]] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 @dataclass(frozen=True)
 class ModelEvent:

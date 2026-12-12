@@ -1,17 +1,17 @@
 # Core lane status
 
 ## Current task
-Round 5 P0 exit hardening complete on `lane/core`.
+P1 Harness presets and middleware implemented on `lane/core`.
 
 ## Completed
-- Approval contract proves write tools execute zero times before approval, zero after rejection, and exactly once after approval; policy denial is checked before approval deferral.
-- Budget reservations are checked before consuming step/tool quota, while model usage is settled from response metadata and produces structured stop reasons.
-- Added deterministic 100-run replay contract coverage for scripted model/tool chains.
-- Added `OpenAICompatibleModel` using standard-library `urllib`: configurable base URL, API key, model, injectable transport, request shape, tool-call JSON parsing, and usage mapping. Missing keys raise a clear error.
-- No `.loom-checkpoints` files remain.
+- Added `loom.middleware` onion protocol with deterministic order, same-name replacement, and compatibility with existing core lifecycle hooks.
+- Added official planning, virtual filesystem with traversal protection, reversible history offload/summarization, usage, keypool circuit-breaker/rotation, and tracing export middleware.
+- Added `deep_agent`, `research_agent`, and `coding_agent` preset factories while preserving `simple_agent` API.
+- Added model request metadata for transport credential injection.
 
 ## Verification
-- `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -x -q`: **30 passed in 0.14s** (only the existing pytest-asyncio configuration deprecation warning).
-- `PYTHONPATH=src uv run python examples/01_hello_agent.py`: exit 0.
-- `PYTHONPATH=src uv run python examples/02_approval_agent.py`: exit 0; approval, rejection, and EXPLORE denial all reported with no EXPLORE tool execution.
-- OpenAI adapter tests use injected fake transport only; no real API call or key is used.
+- `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run --extra dev pytest -x -q`: **32 passed** (existing pytest-asyncio deprecation warning only).
+- Examples 1, 2, and 3 all exit 0.
+
+## Scope note
+Only harness/middleware files plus the required small core compatibility change (`ModelRequest.metadata`) were modified. Subagent API and Example 4 alignment remain follow-up work if the examples lane has not yet landed its contract.
