@@ -18,6 +18,12 @@ jobs:
       - run: uv run pytest -x -q
       - name: Check examples compile
         run: uv run python -m compileall -q examples
+      - name: Run Example 1
+        run: PYTHONPATH=src uv run python examples/01_hello_agent.py
+      - name: Run Example 2
+        run: PYTHONPATH=src uv run python examples/02_approval_agent.py
+      - name: Run Example 3
+        run: PYTHONPATH=src uv run python examples/03_research_workflow.py
       - name: Enforce core size and dependency budget
         run: |
           test "$(find src/loom -name '*.py' -print0 | xargs -0 cat | wc -l)" -lt 3000

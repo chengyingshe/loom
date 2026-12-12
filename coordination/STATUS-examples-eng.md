@@ -20,19 +20,24 @@ out of scope and remains untouched.
 
 ## Validation and completion
 
-- Python syntax validation passed for all three example scripts.
-- JSON validation passed for the Example 3 workflow fixture.
-- YAML validation passed for `mkdocs.yml` and `.github/workflows/ci.yml`.
-- This Examples + Engineering lane is complete, including the requested
-  coordination and repository scaffolding updates.
+- Example 2 now uses independent scripted queues for approved, rejected, and EXPLORE scenarios.
+- The approved path consumes tool call → approval → final text; the rejected path consumes
+  tool call → `DeferredToolRequests` → `resume(approve=False)` → final text.
+- EXPLORE produces a structured policy-denial message and proves the write tool was not run.
+- CI now runs Examples 1–3 as real commands, in addition to tests and compile checks.
+- Python syntax, JSON, YAML, and all three executable examples passed locally (exit 0).
 
-## Blockers / expected failures
+## Round 5 validation output
 
-The only remaining blocker is upstream implementation: the Core and Workflow lanes
-must land the APIs referenced by the examples before the examples can be run
-end-to-end. No formal benchmark comparison has been run yet.
+```text
+Example 1: LOOM is replayable, gated, and budgeted.
+Example 2: validated_args: {'path': 'approved.txt', 'body': 'hello'}
+           approved: The note was saved.
+           rejected: The write was rejected.
+           explore: tool denied: write_note; explore_tool_executed: False
+Example 3: status and journal reference printed successfully.
+```
 
 ## Next
 
-Re-run Examples 1–3 after the Core and Workflow APIs are available; no further
-Examples-lane changes are required at this time.
+Round 5 is complete. The branch is ready to push after checkpoint cleanup.

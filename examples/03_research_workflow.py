@@ -12,8 +12,7 @@ import json
 from pathlib import Path
 
 from loom import Budget, ScriptedModel
-from loom.workflow import Workflow, agent, gate, human, join, llm, parallel, publish, search, fetch
-
+from loom.workflow import Workflow, agent, fetch, gate, human, join, llm, parallel, publish, search
 
 SPEC_PATH = Path(__file__).with_name("03_research_workflow.json")
 
