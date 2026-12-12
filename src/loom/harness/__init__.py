@@ -1,10 +1,15 @@
 """Official harness presets."""
+from pathlib import Path
+from typing import Any
+
 from loom.core.agent import Agent
 from loom.core.loop import AgentLoop
 from loom.core.registry import ToolRegistry
+from loom.core.tools import Tool
 from loom.core.budget import Budget, UsageLedger
 from loom.core.policy import Policy, PolicyMode
 from loom.middleware import MiddlewareStack, PlanningMiddleware, FilesystemMiddleware, SummarizationMiddleware, UsageMiddleware, SubagentsMiddleware
+from loom.sandbox import LocalSandbox
 
 def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=()):
     selected = policy if isinstance(policy, Policy) else Policy(policy)
@@ -24,6 +29,34 @@ def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMod
     return _build(model, tools, budget, policy, middleware)
 
 def coding_agent(*, model, tools=(), sandbox=None, budget=None, policy=PolicyMode.DEFAULT, middleware=()):
-    return _build(model, tools, budget, policy, middleware)
+    """Build an agent with approval-gated sandbox command and file tools."""
+    if sandbox is None:
+        sandbox = LocalSandbox()
+
+    async def run_command(command: list[str], cwd: str | None = None) -> dict[str, Any]:
+        result = await sandbox.run(command, cwd=cwd)
+        return {"returncode": result.returncode, "stdout": result.stdout,
+                "stderr": result.stderr, "timed_out": result.timed_out}
+
+    def write_file(path: str, content: str) -> dict[str, Any]:
+        target = Path(path).resolve()
+        if sandbox.allowed_paths and not any(target == root or root in target.parents
+                                             for root in sandbox.allowed_paths):
+            raise PermissionError(f"path is sandbox-not-allowed: {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+        return {"path": str(target), "bytes": len(content.encode())}
+
+    command_tool = Tool("run_command", "Run a command in the local sandbox.", run_command,
+                        side_effect="execute", requires_approval=True,
+                        schema={"type": "object", "properties": {
+                            "command": {"type": "array"}, "cwd": {"type": "string"}},
+                            "required": ["command"]})
+    file_tool = Tool("write_file", "Write a file in the local sandbox.", write_file,
+                     side_effect="write", requires_approval=True,
+                     schema={"type": "object", "properties": {
+                         "path": {"type": "string"}, "content": {"type": "string"}},
+                         "required": ["path", "content"]})
+    return _build(model, [command_tool, file_tool, *tools], budget, policy, middleware)
 
 __all__ = ["simple_agent", "deep_agent", "research_agent", "coding_agent"]
