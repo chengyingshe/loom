@@ -48,6 +48,11 @@ class OutreachEngine:
         if not approved:
             self.journal.add("approval_required", email=draft.email)
             raise ApprovalRequired("human confirmation required")
+        # Re-check immediately before the external side effect.  The API
+        # adapter also performs its atomic server-side compliance checks.
+        if self.backend.check_suppression(draft.email):
+            self.journal.add("suppressed", email=draft.email)
+            raise PermissionError("recipient is suppressed")
         self.journal.add("approved", email=draft.email, body=draft.body)
         if crash:
             self.journal.add("send_intent", intent=intent, email=draft.email)
