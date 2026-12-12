@@ -53,7 +53,13 @@ def _eval(n: ast.AST, env: dict[str, Any]) -> Any:
     if isinstance(n, ast.Compare):
         a = _eval(n.left, env)
         for op, rhs in zip(n.ops, n.comparators):
-            b = _eval(rhs, env); ok = {ast.Eq:a==b, ast.NotEq:a!=b, ast.Lt:a<b, ast.LtE:a<=b, ast.Gt:a>b, ast.GtE:a>=b, ast.In:a in b, ast.NotIn:a not in b}[type(op)]
+            b = _eval(rhs, env)
+            if isinstance(op, ast.In):
+                ok = a in b if isinstance(b, (str, list, tuple, set, frozenset, dict)) else False
+            elif isinstance(op, ast.NotIn):
+                ok = a not in b if isinstance(b, (str, list, tuple, set, frozenset, dict)) else True
+            else:
+                ok = {ast.Eq:a==b, ast.NotEq:a!=b, ast.Lt:a<b, ast.LtE:a<=b, ast.Gt:a>b, ast.GtE:a>=b}[type(op)]
             if not ok: return False
             a = b
         return True

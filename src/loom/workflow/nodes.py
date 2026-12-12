@@ -41,7 +41,7 @@ class GateCheck(BaseModel):
     kind: Literal["schema", "expr", "fn", "trajectory"]
     expr: str | None = None
     fn: str | None = None
-    schema: dict[str, Any] | None = None
+    schema_: dict[str, Any] | None = Field(default=None, alias="schema")
 
 class NodeBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
