@@ -138,5 +138,8 @@ class Workflow:
     @property
     def spec_hash(self): return spec_hash(self.spec)
     def canonical_json(self): return canonical_json(self.spec).decode()
+    def to_source(self): return self.spec.to_source()
+    export_python = to_source
+    to_python = to_source
     async def run(self, inputs=None, *, checkpoint_store=None, run_id="run", model=None):
         return await Runner(self.spec, checkpoint_store).run(inputs, run_id)

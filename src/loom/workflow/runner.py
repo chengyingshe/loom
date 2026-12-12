@@ -9,6 +9,7 @@ from .checkpoint import checkpoint_store
 from .expr import compile_expr
 from .journal import Journal
 from .state import build_state
+from .registry import Registry
 
 @dataclass
 class WorkflowResult:
@@ -21,8 +22,14 @@ class WorkflowResult:
     outputs: dict[str, Any] | None = None
 
 class Runner:
-    def __init__(self, spec, checkpoint_store=None, executor=None):
+    def __init__(self, spec, checkpoint_store=None, executor=None, registry=None):
         self.spec, self.store, self.executor = spec, checkpoint_store, executor
+        self.registry = registry or Registry()
+        # Deterministic test/runtime adapters are explicitly registered; they are
+        # not presented as real LLM or external tool implementations.
+        if registry is None:
+            for name, kind in (("scripted", "llm"), ("research", "agent"), ("__deterministic__", "agent"), ("search", "tool"), ("fetch", "tool"), ("publish", "tool")):
+                self.registry.register(name, kind=kind, value=lambda state, inputs, node: {})
 
     async def run(self, inputs=None, run_id="run", *, executor=None):
         cp = checkpoint_store(self.store)
@@ -48,7 +55,19 @@ class Runner:
                 else:
                     ledger.reserve({"steps": 1}, node.id)
                     value = await self._execute(node, state, inputs or {}, fn)
+                    if value.get("human_pending") and not (inputs or {}).get("human_response"):
+                        journal.append("human_pending", activation_id=node.id, prompt=value.get("prompt", ""))
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot()})
+                        return self._result("paused", state, run_id, journal, "human input required", outcomes)
+                    if isinstance(value, dict) and value.get("terminal"):
+                        journal.outcome(node.id, value)
+                        outcomes[node.id] = value
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot()})
+                        return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
                     writes, output = self._normalise(value)
+                    if value.get("human_pending"):
+                        writes = (inputs or {}).get("human_response", {})
+                        output = {"accepted": True}
                     if writes: journal.pending(node.id, writes); state.apply(writes)
                     journal.outcome(node.id, output)
                     outcomes[node.id] = output
@@ -73,9 +92,28 @@ class Runner:
     async def _execute(self, node, state, inputs, executor):
         config = node.config if isinstance(node.config, dict) else {}
         if executor:
-            value = executor(node, state.snapshot(), inputs)
-            if hasattr(value, "__await__"): value = await value
-            return value
+            try:
+                value = executor(node, state.snapshot(), inputs)
+                if hasattr(value, "__await__"): value = await value
+                return value
+            except Exception:
+                raise
+        if node.type in {"llm", "agent", "skill"}:
+            kind = {"llm": "llm", "agent": "agent", "skill": "tool"}[node.type]
+            name = config.get("tool") if node.type == "skill" else (config.get("agent_ref") or config.get("preset") or "__deterministic__") if node.type == "agent" else (config.get("model") or {}).get("name")
+            cap = self.registry.get(name, kind)
+            if cap is None and config.get("result") is not None:
+                return config["result"]
+            if cap is None:
+                return {"error": {"code": "unregistered_capability", "kind": kind, "name": name}, "terminal": True}
+            try:
+                value = cap.value(state.snapshot(), inputs, node)
+                if hasattr(value, "__await__"): value = await value
+                return value
+            except Exception as exc:
+                return {"error": {"type": type(exc).__name__, "message": str(exc)}, "terminal": True}
+        if node.type == "human":
+            return {"human_pending": True, "prompt": config.get("prompt", ""), "form": config.get("form", {})}
         if node.type in {"rule", "branch"}:
             expr = config.get("expr", config.get("condition", "False"))
             return {"value": self._condition(expr, state, inputs, node)}

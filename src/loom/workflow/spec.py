@@ -62,3 +62,16 @@ class WorkflowSpec(BaseModel):
         for node in self.nodes:
             if node.id == node_id: return node
         raise KeyError(node_id)
+
+    def to_source(self) -> str:
+        """Return readable, executable Python which reconstructs this spec."""
+        import pprint
+        payload = pprint.pformat(self.model_dump(mode="json", by_alias=True), sort_dicts=False, width=100)
+        return (
+            "from loom.workflow import WorkflowSpec\n\n"
+            f"spec = WorkflowSpec.model_validate({payload})\n"
+        )
+
+    # Explicit aliases make the export available from both the IR and builder APIs.
+    export_python = to_source
+    to_python = to_source
