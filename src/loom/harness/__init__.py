@@ -34,7 +34,11 @@ def coding_agent(*, model, tools=(), sandbox=None, budget=None, policy=PolicyMod
         sandbox = LocalSandbox()
 
     async def run_command(command: list[str], cwd: str | None = None) -> dict[str, Any]:
-        result = await sandbox.run(command, cwd=cwd)
+        try:
+            result = await sandbox.run(command, cwd=cwd)
+        except PermissionError as exc:
+            return {"returncode": -1, "stdout": "", "stderr": str(exc),
+                    "timed_out": False, "error": "sandbox_denied"}
         return {"returncode": result.returncode, "stdout": result.stdout,
                 "stderr": result.stderr, "timed_out": result.timed_out}
 

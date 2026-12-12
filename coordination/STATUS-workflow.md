@@ -11,6 +11,7 @@
 - 沙箱：`LocalSandbox` 子进程、超时、输出上限、路径白名单；`DockerSandbox` 保留替换接口。
 - MCP：依赖零额外依赖的 stdio JSON-RPC client/server，工具发现转 Extension，描述 hash 变化结构化触发重审批；server 暴露 workflow/agent callable。
 - Skills：`SKILL.md` frontmatter/body/hash 加载，脚本通过 sandbox 执行。
-- 测试：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run --extra dev pytest -x -q` → **35 passed**。
+- coding_agent：接入 `LocalSandbox` 的审批门控 `run_command` 与 `write_file` 工具；审批前不执行，批准后执行，命令拒绝越界路径并结构化返回超时。
+- 测试：`UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple uv run --extra dev pytest -x -q` → **52 passed**；新增 `tests/harness/test_coding_agent.py` 4 项真实 sandbox 测试。
 - Example3：待用 `python3` 复跑（当前环境无 `python` 命令）；此前 exit 0，`json_matches_fixture: True`。
 - `.loom-checkpoints`：已清理。
