@@ -1,0 +1,140 @@
+"""Node and edge schemas for WorkflowSpec."""
+from typing import Any, Literal
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from .values import ValueRef
+
+class BudgetSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_steps: int | None = None
+    max_tokens: int | None = None
+    max_cost_usd: float | None = None
+    max_wall_s: float | None = None
+    per_tool: dict[str, int] = {}
+
+class RetryPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    max_attempts: int = 1
+    backoff_s: float = 0
+    retry_on: list[str] = []
+
+class ErrorPolicy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["fail", "branch", "default"] = "fail"
+
+class PolicyRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    overrides: dict[str, Any] = {}
+
+class ModelRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    provider: str | None = None
+    name: str
+
+class PromptSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    system: str | None = None
+    user: str
+
+class GateCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["schema", "expr", "fn", "trajectory"]
+    expr: str | None = None
+    fn: str | None = None
+    schema_: dict[str, Any] | None = Field(default=None, alias="schema")
+
+class NodeBase(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    type: str
+    label: str = ""
+    inputs: dict[str, ValueRef] = {}
+    outputs: dict[str, str] = {}
+    reads: list[str] = []
+    writes: list[str] = []
+    retry: RetryPolicy | None = None
+    timeout_s: float | None = None
+    on_error: ErrorPolicy = ErrorPolicy()
+    budget: BudgetSpec | None = None
+    policy: PolicyRef | None = None
+    when: str | None = None
+    config: Any = None
+
+class RuleConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    fn: str
+
+class SkillConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: str
+    args: dict[str, ValueRef] = {}
+    approval: Literal["inherit", "always", "never"] = "inherit"
+
+class LLMConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: ModelRef
+    prompt: PromptSpec
+    output_schema: dict[str, Any] | None = None
+    temperature: float | None = None
+    max_tokens: int | None = None
+    structured_retries: int = 2
+
+class AgentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    preset: str | None = None
+    agent_ref: str | None = None
+    task: ValueRef
+    tools: list[str] = []
+    output_schema: dict[str, Any] | None = None
+    @model_validator(mode="after")
+    def one_reference(self):
+        if (self.preset is None) == (self.agent_ref is None):
+            raise ValueError("agent requires exactly one of preset or agent_ref")
+        return self
+
+class GateConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    checks: list[GateCheck]
+    on_fail: Literal["retry", "fallback", "fail"] = "fail"
+    max_retries: int = 0
+
+class HumanConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    prompt: str
+    form: dict[str, Any]
+    assignee: str | None = None
+    expires_s: float | None = None
+    show: list[str] = []
+
+class ParallelConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    join: Literal["all", "any", "quorum"] = "all"
+    quorum: int | None = None
+    @model_validator(mode="after")
+    def check_quorum(self):
+        if self.join == "quorum" and (self.quorum is None or self.quorum < 1):
+            raise ValueError("quorum join requires a positive quorum")
+        return self
+
+class LoopConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    body: dict[str, Any] | str
+    max_rounds: int
+    until: str | None = None
+    carry: list[str] = []
+    @model_validator(mode="after")
+    def bounded(self):
+        if self.max_rounds < 1: raise ValueError("max_rounds must be positive")
+        return self
+
+class SubworkflowConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    spec_ref: dict[str, Any]
+
+class EdgeSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: str
+    target: str
+    when: str | None = None
+    label: str = ""
+    kind: Literal["flow", "retry", "error", "timeout"] = "flow"
