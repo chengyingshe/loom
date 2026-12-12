@@ -6,4 +6,5 @@ from .core.model import ModelEvent
 from .core.policy import PolicyMode
 from .core.tools import tool
 from .models.scripted import ScriptedModel
-__all__ = ["Agent", "simple_agent", "Budget", "DeferredToolRequests", "ModelEvent", "PolicyMode", "ScriptedModel", "tool"]
+from .models.openai_compatible import OpenAICompatibleModel
+__all__ = ["Agent", "simple_agent", "Budget", "DeferredToolRequests", "ModelEvent", "PolicyMode", "ScriptedModel", "OpenAICompatibleModel", "tool"]

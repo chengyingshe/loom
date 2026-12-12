@@ -17,11 +17,22 @@ class UsageLedger:
         self.started = monotonic()
         self.tool_calls: dict[str, int] = {}
     def reserve_step(self, tool_name: str | None = None) -> None:
+        # Check before consuming the reservation: a rejected call never becomes
+        # an extra unit of usage, while the call already in flight may be one
+        # unit over a token/cost budget and is settled after it returns.
+        if self.budget.steps is not None and self.steps >= self.budget.steps:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(StopReason(code="steps_exceeded", message="step budget exceeded"))
+        if tool_name and self.budget.per_tool is not None and self.tool_calls.get(tool_name, 0) >= self.budget.per_tool:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(StopReason(code="tool_calls_exceeded", message=f"tool budget exceeded: {tool_name}"))
         self.steps += 1
         if tool_name:
             self.tool_calls[tool_name] = self.tool_calls.get(tool_name, 0) + 1
         reason = self.reason(tool_name)
-        if reason: from .errors import BudgetExceeded; raise BudgetExceeded(reason)
+        if reason:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(reason)
     def add_tokens(self, input_tokens: int, output_tokens: int) -> None:
         self.usage.input_tokens += input_tokens; self.usage.output_tokens += output_tokens
         reason = self.reason()

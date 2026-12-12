@@ -1,0 +1,54 @@
+"""OpenAI-compatible Chat Completions model using only the standard library."""
+import inspect
+import json
+from collections.abc import AsyncIterator, Callable
+from typing import Any
+from urllib.request import Request, urlopen
+
+from loom.core.model import ModelEvent, ModelRequest
+
+
+class OpenAICompatibleModel:
+    """Small Chat Completions adapter; transport is injectable for unit tests."""
+
+    def __init__(self, *, base_url: str, api_key: str | None, model: str,
+                 transport: Callable[..., Any] | None = None):
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+        self.transport = transport or self._http_transport
+
+    async def complete(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
+        if not self.api_key:
+            raise ValueError("api_key is required for OpenAI-compatible model")
+        payload = {"model": self.model, "messages": request.messages}
+        if request.tools:
+            payload["tools"] = [{"type": "function", "function": tool} for tool in request.tools]
+        response = self.transport(self.base_url + "/chat/completions", payload, self.api_key)
+        if inspect.isawaitable(response):
+            response = await response
+        usage = response.get("usage") or {}
+        usage_data = {"input_tokens": usage.get("prompt_tokens", 0),
+                      "output_tokens": usage.get("completion_tokens", 0),
+                      "cost": usage.get("cost", 0.0)}
+        first = True
+        message = (response.get("choices") or [{}])[0].get("message") or {}
+        for call in message.get("tool_calls") or []:
+            function = call.get("function") or {}
+            arguments = function.get("arguments", {})
+            if isinstance(arguments, str):
+                arguments = json.loads(arguments)
+            event_usage = usage_data if first else {}
+            first = False
+            yield ModelEvent(kind="tool_call", tool_name=function.get("name"),
+                             tool_args=arguments, **event_usage)
+        text = message.get("content") or ""
+        if text:
+            yield ModelEvent(kind="text", text=text, **(usage_data if first else {}))
+
+    def _http_transport(self, url: str, payload: dict[str, Any], api_key: str) -> dict[str, Any]:
+        body = json.dumps(payload).encode()
+        request = Request(url, data=body, method="POST", headers={
+            "Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
+        with urlopen(request) as response:  # nosec B310: caller-selected compatible endpoint
+            return json.loads(response.read())

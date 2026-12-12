@@ -78,6 +78,10 @@ class AgentLoop:
             request = ModelRequest(self.messages, self.registry.schemas())
             await self.middleware.before_model(self.context, request)
             events = [event async for event in self.model.complete(request)]
+            for event in events:
+                if event.input_tokens or event.output_tokens or event.cost:
+                    self.ledger.add_tokens(event.input_tokens, event.output_tokens)
+                    self.ledger.usage.cost += event.cost
             await self.middleware.after_model(self.context, events)
             calls = [e for e in events if e.kind == "tool_call"]
             if not calls and any(e.kind == "exhausted" for e in events):
@@ -89,8 +93,10 @@ class AgentLoop:
                     tool = self.registry.get(event.tool_name or "")
                     args = dict(event.tool_args)
                     action = Action(kind="tool", name=tool.name, args={**args, "side_effect": tool.side_effect})
-                    decision = "require_approval" if tool.requires_approval else self.policy.check(action)
-                    if decision == "deny": raise PolicyDenied(f"tool denied: {tool.name}")
+                    policy_decision = self.policy.check(action)
+                    if policy_decision == "deny":
+                        raise PolicyDenied(f"tool denied: {tool.name}")
+                    decision = "require_approval" if tool.requires_approval else policy_decision
                     item = DeferredToolRequest(tool.name, args, action)
                     (pending if decision == "require_approval" else immediate).append(item)
                 if pending:
