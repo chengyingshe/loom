@@ -8,8 +8,11 @@ class Journal:
     events: list[dict[str, Any]] = field(default_factory=list)
     def append(self, kind: str, **data):
         event = {"seq": len(self.events), "kind": kind, **data}; self.events.append(event); return event
-    def pending(self, activation_id: str, writes: dict[str, Any]):
-        return self.append("pending_writes", activation_id=activation_id, writes=writes)
+    def pending(self, activation_id: str, writes: dict[str, Any], output: dict[str, Any] | None = None):
+        event = self.append("pending_writes", activation_id=activation_id, writes=writes)
+        if output is not None:
+            event["output"] = output
+        return event
     def outcome(self, activation_id: str, outputs: dict[str, Any]):
         return self.append("node_completed", activation_id=activation_id, outputs=outputs)
     def replay_writes(self, state):

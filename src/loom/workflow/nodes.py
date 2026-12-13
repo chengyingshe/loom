@@ -2,7 +2,8 @@
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from .values import ValueRef, ConstRef
+
+from .values import ConstRef, ValueRef
 
 
 class BudgetSpec(BaseModel):

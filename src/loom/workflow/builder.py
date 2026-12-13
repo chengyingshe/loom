@@ -74,7 +74,7 @@ class Workflow:
         self._source_spec: WorkflowSpec | None = None
 
     @classmethod
-    def from_spec(cls, spec: WorkflowSpec) -> "Workflow":
+    def from_spec(cls, spec: WorkflowSpec) -> Workflow:
         """Wrap an IR without normalising or dropping any node declaration.
 
         This is the lossless half of the IR ↔ Builder bridge.  A spec imported

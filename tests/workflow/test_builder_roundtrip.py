@@ -1,7 +1,7 @@
 import random
 
 from loom.workflow import (
-
+    Workflow,
     WorkflowSpec,
     agent,
     branch,
@@ -14,7 +14,6 @@ from loom.workflow import (
     skill,
     spec_hash,
     subworkflow,
-    Workflow,
 )
 
 

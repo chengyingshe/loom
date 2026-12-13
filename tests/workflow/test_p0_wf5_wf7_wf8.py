@@ -49,7 +49,7 @@ async def test_timeout_is_structured_terminal_result():
 
 @pytest.mark.asyncio
 async def test_gate_fallback_is_structured_and_parallel_join_uses_declared_mode():
-    from loom.workflow import EdgeSpec, NodeBase, Runner, WorkflowSpec
+    from loom.workflow import NodeBase, Runner, WorkflowSpec
     gate = NodeBase(id="gate", type="gate", config={"checks": [{"expr": "False"}], "on_fail": "fallback", "fallback": {"reason": "safe"}})
     result = await Runner(WorkflowSpec(name="fallback", entry="gate", nodes=[gate])).run()
     assert result.status == "completed"

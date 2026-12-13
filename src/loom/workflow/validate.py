@@ -8,9 +8,18 @@ import re
 from dataclasses import dataclass, field
 
 from .expr import compile_expr
+from .nodes import (
+    AgentConfig,
+    GateConfig,
+    HumanConfig,
+    LLMConfig,
+    LoopConfig,
+    ParallelConfig,
+    RuleConfig,
+    SkillConfig,
+    SubworkflowConfig,
+)
 from .registry import Registry
-from .nodes import (RuleConfig, SkillConfig, LLMConfig, AgentConfig, GateConfig,
-                    HumanConfig, ParallelConfig, LoopConfig, SubworkflowConfig)
 
 
 @dataclass
@@ -115,8 +124,8 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
                 # Invalid config is reported here so callers can inspect all issues,
                 # while construction remains usable for static-contract tests.
                 error("node_config", f"invalid {node.type} config: {exc}", f"nodes.{node.id}.config")
-        for field in node.reads + node.writes:
-            if field not in state_names: error("state_field", f"unknown state field: {field}", f"nodes.{node.id}")
+        for state_name in node.reads + node.writes:
+            if state_name not in state_names: error("state_field", f"unknown state field: {state_name}", f"nodes.{node.id}")
         if node.when:
             try: compile_expr(node.when)
             except ValueError as exc: error("expression", str(exc), f"nodes.{node.id}.when")
