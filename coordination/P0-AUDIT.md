@@ -11,7 +11,7 @@
 | CORE-3 Event 流 | 已实现（范围内） | `tests/core/test_foundation.py::test_event_sequence`; `tests/core/test_p0_hardening.py::test_loop_emits_typed_agent_turn_message_and_tool_events`; `test_event_stream_ag_ui_and_context_offload`; `test_ag_ui_mapping_covers_all_core_event_types` | loop typed 事件单调 seq；EventStream 提供 stream/run 分层；AG-UI 映射使用 `RUN_*`、`STEP_*`、`TEXT_MESSAGE_*`、`TOOL_CALL_*` 真实类型名并有完整性测试。 |
 | CORE-4 Policy 门禁 | 已实现（范围内） | `tests/core/test_round5.py::test_explore_deny_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist` | DEFAULT/DONT_ASK 收紧；external 工具首次 require_approval、精确工具+参数批准后 allow、参数变化再次 require_approval；deny 规则只收紧；validated_args 先校验后进入 policy/执行。 |
 | CORE-5 Budget | 已实现（范围内） | `tests/core/test_foundation.py::test_budget_is_structured`; `tests/core/test_round5.py::test_budget_exceeded_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist`; `tests/core/test_p0_contracts.py::test_per_tool_wall_timeout_cancels_side_effect_and_stops_structured`; `test_global_wall_timeout_cancels_slow_model_chain_structured`; `test_timeout_recovery_resumes_without_replaying_completed_journal_write` | wall/per-tool 计数、`asyncio.wait_for` 硬取消、慢工具取消后无 outcome、副作用未完成、全局慢模型链结构化停止，以及超限后续跑且已完成 journal 写不重复均有契约证据。 |
-| CORE-6 Journal/Trajectory | 部分 | `tests/workflow/test_runner.py::test_replay_is_identical`; `tests/core/test_round5.py::test_replay_is_deterministic`; `tests/core/test_p0_contracts.py::test_journal_intent_outcome_is_append_only_and_completed_write_is_not_replayed`; `test_journal_fork_is_independent_and_reuses_completed_tool_outcome`; `tests/core/test_round6_contracts.py::test_resume_token_requires_explicit_shared_secret_and_rejects_expired_or_tampered` | core loop 已持久化 append-only intent/outcome，提供 digest/fork 原语、随机 secret 与显式 secret 恢复，并按稳定 call key 跳过已完成工具；live-rerun 对比和未完成 intent 的人工确认矩阵仍待后续补齐。 |
+| CORE-6 Journal/Trajectory | 已实现（范围内） | `tests/core/test_core6_contracts.py::test_live_rerun_reports_all_outcomes_equal_and_actually_executes_tools`; `test_live_rerun_reports_call_and_field_level_outcome_differences`; `test_live_rerun_exposes_tool_side_effect_state_difference_instead_of_replaying`; `test_unfinished_intent_matrix_auto_reruns_safe_cells`; `test_unfinished_non_idempotent_write_waits_for_structured_human_confirmation`; `test_unfinished_non_idempotent_write_rejection_is_recorded_and_skipped`; `tests/core/test_p0_contracts.py::test_journal_intent_outcome_is_append_only_and_completed_write_is_not_replayed`; `test_journal_fork_is_independent_and_reuses_completed_tool_outcome` | append-only intent/outcome、digest/fork、稳定 call key 已完成结果复用均有证据；公开 live-rerun API 会真实重执行并逐 call 输出字段级结构化差异；未完成 intent 按读、幂等写自动重跑，非幂等写暂停确认、批准后执行、拒绝后记录并跳过的矩阵处理。 |
 | CORE-7 Model 窄协议 | 已实现（范围内） | `tests/core/test_foundation.py::test_scripted_model`; `tests/core/test_round5.py::test_openai_compatible_adapter_request_and_tool_call` | `complete` 协议、ScriptedModel、OpenAI-compatible 适配器已覆盖；真实网络流式运行和 KeyPool 仍非本轮 P0 证据。 |
 | CORE-8 上下文与依赖 | 已实现（范围内） | `tests/core/test_round5.py::test_middleware_order`; `tests/core/test_p0_contracts.py::test_structured_output_retries_independently_then_stops_structured`; `tests/core/test_p0_hardening.py::test_event_stream_ag_ui_and_context_offload` | RunContext 泛型、超阈值结果 artifact offload/回读、distill 与不可信标注已覆盖。 |
 | CORE-9 审批 Deferred | 已实现（范围内） | `tests/workflow/test_runner.py::test_human_pause_resumes_across_runner_instances`; `tests/core/test_round5.py::test_approval_approve_and_reject_continue_to_text`; `tests/core/test_p0_contracts.py::test_deferred_pause_resumes_across_loop_instances_from_journal`; `tests/core/test_round6_contracts.py::test_resume_token_requires_explicit_shared_secret_and_rejects_expired_or_tampered` | validated_args 快照、journal 恢复、随机 HMAC secret、显式 secret 跨实例恢复、篡改/过期 token 拒绝与拒绝后的 `replan` 事件已实现。 |
@@ -32,11 +32,10 @@
 
 ## P0 出口核对
 
-- Example 1–3：2026-12-13 第三轮协调者独立真实运行均 exit 0（Example3 json_matches_fixture: True）；
-- pytest：本轮真实运行 `uv run --extra dev pytest -q` 115 passed（1 warning，包含新增 Core 契约测试）；
-- core <3000 行/单依赖：未在本审计中重新量化；
-- 崩溃注入写副作用零重复：workflow 节点 checkpoint 有测试，core tool intent/outcome 尚不足；
-- 未审批写执行为 0：已有审批测试，但尚未覆盖并行混合调用和跨进程恢复；
-- 预算超支≤单次调用粒度：steps 基础路径有测试，token/cost/wall/per-tool 尚不足。
-
-本表先于补缺口提交，避免把本轮新增测试或实现倒填为既有证据。
+- 审计总评：**18/18 已实现（范围内）**；
+- Example 1–3：2026-12-13 本轮独立真实运行均 exit 0（Example 3 `json_matches_fixture: True`）；
+- pytest：本轮真实运行 `uv run --extra dev pytest -q` **130 passed**（1 warning）；
+- ruff：本轮真实运行 `uv run --extra dev ruff check .` 全过；
+- pyright：本轮真实运行 `uv run --extra dev pyright` **0 errors**（27 warnings）；
+- 崩溃恢复：workflow checkpoint 与 core 未完成 tool intent 均有矩阵契约证据；非幂等写在人工确认前执行为 0；
+- 预算：steps、token/cost、wall/per-tool 与恢复路径均有范围内契约证据。

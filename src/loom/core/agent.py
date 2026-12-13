@@ -13,6 +13,7 @@ class Agent:
     def __init__(self, loop: AgentLoop): self.loop = loop
     async def run(self, prompt: str): return await self.loop.run(prompt)
     async def resume(self, pause_token: str, *, approve: bool, reason: str = ""): return await self.loop.resume(pause_token, approve=approve, reason=reason)
+    async def live_rerun(self): return await self.loop.live_rerun()
     def run_sync(self, prompt: str):
         import asyncio
         return asyncio.run(self.run(prompt))

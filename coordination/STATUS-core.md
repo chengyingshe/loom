@@ -1,9 +1,12 @@
 # Core lane status
 
 ## Current task
-P0 completeness audit and hardening on `lane/core`.
+CORE-6 closeout complete on `lane/core`; P0 audit is 18/18 within scope.
 
 ## Completed
+- Added public live-rerun comparison that truly re-executes completed journal calls and reports per-call recursive field differences, including side-effect-state divergence.
+- Added unfinished-intent recovery matrix: reads and idempotent writes auto-rerun; non-idempotent writes pause with bounded argument summaries; approval executes and rejection records/skips.
+- Added eight CORE-6 contract tests covering equal/different/side-effect reruns and every recovery matrix cell.
 - Added canonical AG-UI `RUN_*`/`STEP_*`/`TEXT_MESSAGE_*`/`TOOL_CALL_*` mapping with completeness coverage.
 - Added CORE-5 hard per-tool and global wall-clock cancellation via `asyncio.wait_for`; timed-out tool coroutines are cancelled before structured stop.
 - Added CORE-5 contract tests proving timed-out tool side effects do not complete or journal an outcome, slow model chains stop structurally, and a fresh loop resumes without replaying completed journal writes.
@@ -17,15 +20,15 @@ P0 completeness audit and hardening on `lane/core`.
 - Added contract tests for structured `ToolFailed` termination, per-tool call-limit enforcement, independent journal forks with completed-write reuse, random-secret resume tokens, per-round prepare/terminal tool closure, exclusive scheduling, and valid/tampered/expired tokens.
 
 ## Verification
-- `uv run pytest -q`: **122 passed** (one dependency deprecation warning).
+- `uv run --extra dev pytest -q`: **130 passed** (one dependency deprecation warning).
+- `uv run --extra dev ruff check .`: **passed**.
+- `uv run --extra dev pyright`: **0 errors** (27 warnings).
 - `uv run python examples/01_hello_agent.py`: **exit 0**.
 - `uv run python examples/02_approval_agent.py`: **exit 0**.
-- `uv run python examples/03_research_workflow.py`: not run in this round; prior verified **exit 0** with `json_matches_fixture: True`, expected paused human checkpoint.
-- Plain `python3 examples/01..03` was also attempted but fails outside the project environment with `ModuleNotFoundError: loom`; `uv run python` is the authoritative project-environment run.
+- `uv run python examples/03_research_workflow.py`: **exit 0**, `json_matches_fixture: True`, expected paused human checkpoint.
 
 ## Remaining P0 gaps
-- Core live-rerun comparison and unfinished-write human confirmation matrix remain partial; prepare hooks, concurrency enforcement, signed/expiring resume tokens, and structured replan events are now covered.
-- Workflow's full 17-check validator, strict dataflow/ValueRef/reducer/frame semantics, gate retry/timeout/cancellation, and budget allocation/aggregation remain partial.
+- None in the audited CORE-1..9 / WF-1..9 scope; `coordination/P0-AUDIT.md` records 18/18 implemented within scope.
 
 ## Scope note
-This round modifies only `src/loom/core/`, `tests/core/`, and this status file, plus the previously committed audit table in `coordination/`.
+This round modifies only `src/loom/core/`, `tests/core/`, `coordination/P0-AUDIT.md`, and this status file.

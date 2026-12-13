@@ -74,6 +74,31 @@ class CoreJournal:
     def outcome_for(self, call_id: str):
         return next((e for e in self.events if e["kind"] == "tool_outcome" and e["call_id"] == call_id), None)
 
+    def unfinished_intent_for(self, call_id: str):
+        """Return the latest intent when no outcome or recovery rejection resolved it."""
+        intent = next(
+            (event for event in reversed(self.events)
+             if event["kind"] == "tool_intent" and event["call_id"] == call_id),
+            None,
+        )
+        if intent is None or self.outcome_for(call_id) is not None:
+            return None
+        rejected = next(
+            (event for event in self.events
+             if event["kind"] == "tool_recovery_rejected" and event["call_id"] == call_id),
+            None,
+        )
+        return None if rejected is not None else intent
+
+    def completed_calls(self) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        """Return completed intent/outcome pairs in intent order."""
+        pairs = []
+        for intent in (event for event in self.events if event["kind"] == "tool_intent"):
+            outcome = self.outcome_for(intent["call_id"])
+            if outcome is not None:
+                pairs.append((intent, outcome))
+        return pairs
+
     def snapshot(self) -> list[dict[str, Any]]:
         return [dict(event) for event in self.events]
 
@@ -83,6 +108,17 @@ class CoreJournal:
 
     def pending_approvals(self):
         return [event for event in self.events if event["kind"] == "approval_pending"]
+
+    def pending_recoveries(self):
+        resolved = {
+            event["token"] for event in self.events
+            if event["kind"] == "recovery_confirmation_resolved"
+        }
+        return [
+            event for event in self.events
+            if event["kind"] == "recovery_confirmation_pending"
+            and event["token"] not in resolved
+        ]
 
 @dataclass(frozen=True)
 class DeferredToolRequest:
@@ -96,6 +132,48 @@ class DeferredToolRequests:
     validated_args: list[dict[str, Any]]
     pause_token: str
     resume: Any = None
+
+
+@dataclass(frozen=True)
+class RecoveryConfirmation:
+    call_id: str
+    tool_name: str
+    arguments_summary: str
+
+
+@dataclass(frozen=True)
+class DeferredRecoveryRequests:
+    requests: list[RecoveryConfirmation]
+    pause_token: str
+    resume: Any = None
+
+
+@dataclass(frozen=True)
+class OutcomeDifference:
+    path: str
+    expected: Any
+    actual: Any
+    kind: str
+
+
+@dataclass(frozen=True)
+class LiveRerunComparison:
+    call_id: str
+    tool_name: str
+    equal: bool
+    expected: Any
+    actual: Any
+    differences: tuple[OutcomeDifference, ...] = ()
+
+
+@dataclass(frozen=True)
+class LiveRerunReport:
+    comparisons: tuple[LiveRerunComparison, ...]
+
+    @property
+    def equal(self) -> bool:
+        return all(item.equal for item in self.comparisons)
+
 
 @dataclass
 class LoopResult:
@@ -118,6 +196,7 @@ class AgentLoop:
         self.prepare = prepare
         self.messages: list[dict[str, Any]] = []
         self._pending: dict[str, list[DeferredToolRequest]] = {}
+        self._pending_recovery: dict[str, list[DeferredToolRequest]] = {}
         self._turn = 0
         self._steering: asyncio.Queue[str] = asyncio.Queue()
         self._follow_up: asyncio.Queue[str] = asyncio.Queue()
@@ -128,7 +207,7 @@ class AgentLoop:
     async def follow_up(self, message: str):
         await self._follow_up.put(message)
 
-    async def run(self, prompt: str) -> LoopResult | DeferredToolRequests:
+    async def run(self, prompt: str) -> LoopResult | DeferredToolRequests | DeferredRecoveryRequests:
         self.context.emit("agent", "run_started", prompt=prompt)
         await self.middleware.before_run(self.context, prompt)
         self.messages.append({"role": "user", "content": prompt})
@@ -148,7 +227,31 @@ class AgentLoop:
         await self.middleware.after_run(self.context, result)
         return result
 
-    async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult | DeferredToolRequests:
+    async def live_rerun(self) -> LiveRerunReport:
+        """Actually rerun every completed journal call and compare its outcome."""
+        comparisons = []
+        for intent, outcome in self.journal.completed_calls():
+            tool = self.registry.get(intent["name"])
+            actual = self.context.offload(await tool.call(**dict(intent["args"])))
+            differences = tuple(_outcome_differences(outcome["output"], actual))
+            comparisons.append(LiveRerunComparison(
+                call_id=intent["call_id"], tool_name=tool.name,
+                equal=not differences, expected=outcome["output"], actual=actual,
+                differences=differences,
+            ))
+        report = LiveRerunReport(tuple(comparisons))
+        self.journal.append(
+            "live_rerun_comparison", equal=report.equal,
+            comparisons=[{
+                "call_id": item.call_id, "tool_name": item.tool_name, "equal": item.equal,
+                "differences": [difference.__dict__ for difference in item.differences],
+            } for item in report.comparisons],
+        )
+        return report
+
+    async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult | DeferredToolRequests | DeferredRecoveryRequests:
+        if self._verify_recovery_token(token):
+            return await self._resume_recovery(token, approve=approve, reason=reason)
         if not self._verify_pause_token(token):
             self.journal.append("replan", reason="invalid_or_expired_resume_token")
             return self._stopped(StopReason(code="resume_token_invalid", message="resume token invalid or expired"))
@@ -185,7 +288,7 @@ class AgentLoop:
         await self.middleware.after_run(self.context, result)
         return result
 
-    async def _run_with_budget(self) -> LoopResult | DeferredToolRequests:
+    async def _run_with_budget(self) -> LoopResult | DeferredToolRequests | DeferredRecoveryRequests:
         timeout = self.ledger.budget.wall_s
         if timeout is None:
             return await self._run_loop()
@@ -194,7 +297,7 @@ class AgentLoop:
         except TimeoutError as exc:
             raise BudgetExceeded(StopReason(code="wall_time_exceeded", message="wall-time budget exceeded")) from exc
 
-    async def _run_loop(self) -> LoopResult | DeferredToolRequests:
+    async def _run_loop(self) -> LoopResult | DeferredToolRequests | DeferredRecoveryRequests:
         while True:
             self._turn += 1
             self.context.emit("turn", "started", number=self._turn)
@@ -248,6 +351,9 @@ class AgentLoop:
                     for item in pending:
                         self.context.emit("tool", "approval_required", name=item.name, validated_args=item.validated_args)
                     return DeferredToolRequests(pending, [p.validated_args for p in pending], token, self.resume)
+                recovery = self._defer_unfinished_writes(immediate)
+                if recovery is not None:
+                    return recovery
                 outputs = await self._execute(immediate)
                 self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
                 continue
@@ -286,14 +392,94 @@ class AgentLoop:
         return LoopResult(output=reason.message or reason.code, usage=self.ledger.usage,
                           stop_reason=reason, events=self.context.events.events)
 
+    def _defer_unfinished_writes(
+        self, items: list[DeferredToolRequest],
+    ) -> DeferredRecoveryRequests | None:
+        pending = []
+        for item in items:
+            tool = self.registry.get(item.name)
+            call_id = _call_id(item.name, item.validated_args)
+            if (
+                tool.side_effect != "read"
+                and not tool.idempotent
+                and self.journal.unfinished_intent_for(call_id) is not None
+            ):
+                pending.append(item)
+        if not pending:
+            return None
+        token = self._issue_recovery_token()
+        self._pending_recovery[token] = pending
+        confirmations = [
+            RecoveryConfirmation(
+                _call_id(item.name, item.validated_args), item.name,
+                _arguments_summary(item.validated_args),
+            )
+            for item in pending
+        ]
+        self.journal.append(
+            "recovery_confirmation_pending", token=token,
+            requests=[{
+                "call_id": item.call_id, "name": item.tool_name,
+                "validated_args": request.validated_args,
+                "arguments_summary": item.arguments_summary,
+            } for item, request in zip(confirmations, pending, strict=True)],
+        )
+        return DeferredRecoveryRequests(confirmations, token, self.resume)
+
+    async def _resume_recovery(
+        self, token: str, *, approve: bool, reason: str,
+    ) -> LoopResult | DeferredToolRequests | DeferredRecoveryRequests:
+        pending = self._pending_recovery.pop(token, None)
+        if pending is None:
+            record = next(
+                (event for event in self.journal.pending_recoveries()
+                 if event.get("token") == token),
+                None,
+            )
+            if record is None:
+                raise KeyError(f"unknown recovery token: {token}")
+            pending = []
+            for request in record["requests"]:
+                tool = self.registry.get(request["name"])
+                args = tool.validate_args(dict(request["validated_args"]))
+                pending.append(DeferredToolRequest(
+                    tool.name, args,
+                    Action(kind="tool", name=tool.name, args={**args, "side_effect": tool.side_effect}),
+                ))
+        if approve:
+            outputs = await self._execute(pending)
+            self.messages.extend({"role": "tool", "content": str(output)} for output in outputs)
+        else:
+            for item in pending:
+                call_id = _call_id(item.name, item.validated_args)
+                self.journal.append(
+                    "tool_recovery_rejected", call_id=call_id, name=item.name,
+                    reason=reason or "recovery_rejected",
+                )
+                self.messages.append({
+                    "role": "tool", "content": f"recovery rejected: {reason or 'rejected'}",
+                })
+        self.journal.append(
+            "recovery_confirmation_resolved", token=token,
+            decision="approved" if approve else "rejected",
+        )
+        result = await self._run_with_budget()
+        await self.middleware.after_run(self.context, result)
+        return result
+
     async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
         async def one(item: DeferredToolRequest) -> Any:
             self.ledger.reserve_step(item.name)
-            call_id = f"{item.name}:{sorted(item.validated_args.items())!r}"
+            call_id = _call_id(item.name, item.validated_args)
             prior = self.journal.outcome_for(call_id)
             if prior is not None:
                 return prior["output"]
-            self.journal.intent(call_id, item.name, item.validated_args, item.action.args.get("side_effect", "read"))
+            unfinished = self.journal.unfinished_intent_for(call_id)
+            if unfinished is None:
+                self.journal.intent(
+                    call_id, item.name, item.validated_args,
+                    item.action.args.get("side_effect", "read"),
+                )
             self.context.emit("tool", "started", name=item.name, args=item.validated_args)
             self.ledger.tool_started[item.name] = __import__("time").monotonic()
             try:
@@ -337,8 +523,61 @@ class AgentLoop:
         payload = f"approval:{self.context.make_id()}:{time.time()}"
         return self.journal.issue_token(payload)
 
+    def _issue_recovery_token(self) -> str:
+        import time
+        payload = f"recovery:{self.context.make_id()}:{time.time()}"
+        return self.journal.issue_token(payload)
+
+    def _verify_recovery_token(self, token: str) -> bool:
+        if not token.startswith("recovery:") or not self.journal.verify_token(token, max_age_s=3600):
+            return False
+        record = next(
+            (event for event in self.journal.pending_recoveries() if event.get("token") == token),
+            None,
+        )
+        return record is not None or token in self._pending_recovery
+
     def _verify_pause_token(self, token: str) -> bool:
         if not self.journal.verify_token(token, max_age_s=3600):
             return False
         record = next((event for event in self.journal.pending_approvals() if event.get("token") == token), None)
         return record is not None or token in self._pending
+
+
+def _call_id(name: str, args: dict[str, Any]) -> str:
+    return f"{name}:{sorted(args.items())!r}"
+
+
+def _arguments_summary(args: dict[str, Any], *, limit: int = 160) -> str:
+    serialized = json.dumps(args, sort_keys=True, separators=(",", ":"), default=str)
+    digest = hashlib.sha256(serialized.encode()).hexdigest()[:12]
+    preview = serialized if len(serialized) <= limit else serialized[:limit - 1] + "…"
+    return f"{preview} sha256:{digest}"
+
+
+def _outcome_differences(expected: Any, actual: Any, path: str = "$") -> list[OutcomeDifference]:
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        differences = []
+        for key in sorted(expected.keys() | actual.keys(), key=str):
+            child = f"{path}.{key}"
+            if key not in actual:
+                differences.append(OutcomeDifference(child, expected[key], None, "missing"))
+            elif key not in expected:
+                differences.append(OutcomeDifference(child, None, actual[key], "added"))
+            else:
+                differences.extend(_outcome_differences(expected[key], actual[key], child))
+        return differences
+    if isinstance(expected, list) and isinstance(actual, list):
+        differences = []
+        for index in range(max(len(expected), len(actual))):
+            child = f"{path}[{index}]"
+            if index >= len(actual):
+                differences.append(OutcomeDifference(child, expected[index], None, "missing"))
+            elif index >= len(expected):
+                differences.append(OutcomeDifference(child, None, actual[index], "added"))
+            else:
+                differences.extend(_outcome_differences(expected[index], actual[index], child))
+        return differences
+    if expected != actual:
+        return [OutcomeDifference(path, expected, actual, "changed")]
+    return []
