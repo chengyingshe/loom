@@ -44,9 +44,31 @@ class EventStream:
 
 
 def to_ag_ui(event: Event) -> dict[str, Any]:
-    """Map a core event to the small AG-UI-compatible envelope."""
-    mapping = {"agent": "RUN", "turn": "STEP", "message": "TEXT", "tool": "TOOL"}
-    return {"type": mapping[event.level], "name": event.kind, "seq": event.seq, **event.data}
+    """Map every core event to the canonical AG-UI event type name.
+
+    The core stream deliberately keeps its compact, internal vocabulary; the
+    adapter is the compatibility boundary for consumers speaking AG-UI.
+    Unknown future events fail loudly instead of silently producing an invalid
+    event type.
+    """
+    mapping = {
+        ("agent", "run_started"): "RUN_STARTED",
+        ("agent", "run_finished"): "RUN_FINISHED",
+        ("turn", "started"): "STEP_STARTED",
+        ("turn", "finished"): "STEP_FINISHED",
+        ("message", "user"): "TEXT_MESSAGE_START",
+        ("message", "text"): "TEXT_MESSAGE_CONTENT",
+        ("message", "text_end"): "TEXT_MESSAGE_END",
+        ("tool", "approval_required"): "TOOL_CALL_START",
+        ("tool", "started"): "TOOL_CALL_START",
+        ("tool", "args"): "TOOL_CALL_ARGS",
+        ("tool", "completed"): "TOOL_CALL_END",
+    }
+    try:
+        event_type = mapping[(event.level, event.kind)]
+    except KeyError as exc:
+        raise ValueError(f"no AG-UI mapping for {event.level}:{event.kind}") from exc
+    return {"type": event_type, "name": event.kind, "seq": event.seq, **event.data}
 
 
 def events_to_ag_ui(events: tuple[Event, ...] | list[Event]) -> list[dict[str, Any]]:

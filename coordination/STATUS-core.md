@@ -4,14 +4,17 @@
 P0 completeness audit and hardening on `lane/core`.
 
 ## Completed
-- Added CORE-3 stream/run views and AG-UI event mapping; CORE-4 exact validated-argument approval memory; CORE-5 budget presets and per-tool wall-clock field; CORE-8 generic RunContext with artifact offload/readback, distillation, and untrusted markers.
+- Added canonical AG-UI `RUN_*`/`STEP_*`/`TEXT_MESSAGE_*`/`TOOL_CALL_*` mapping with completeness coverage.
+- Added CORE-5 hard per-tool and global wall-clock cancellation via `asyncio.wait_for`; timed-out tool coroutines are cancelled before structured stop.
+- Added CORE-4 exact external-tool approval evidence and monotonic deny-rule tightening coverage.
+- Added CORE-3 stream/run views; CORE-4 exact validated-argument approval memory; CORE-5 budget presets; CORE-8 generic RunContext with artifact offload/readback, distillation, and untrusted markers.
 - Added `coordination/P0-AUDIT.md`, a requirement-by-requirement CORE-1..9 and WF-1..9 audit with evidence tests and explicit partial/unsupported gaps.
 - Added tool argument validation before policy/execution; invalid model calls are fed back as structured `ModelRetry` messages.
 - Added typed agent/turn/message/tool event emission with monotonic sequence numbers while preserving the existing event compatibility view.
 - Added focused P0 hardening tests for retryable invalid arguments and event stream completeness.
 
 ## Verification
-- `uv run pytest -q`: **62 passed** (pytest-asyncio deprecation warning only).
+- `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -q`: **79 passed** (two dependency deprecation warnings only).
 - `uv run python examples/01_hello_agent.py`: **exit 0**.
 - `uv run python examples/02_approval_agent.py`: **exit 0**.
 - `uv run python examples/03_research_workflow.py`: **exit 0**; `json_matches_fixture: True`, expected paused human checkpoint.

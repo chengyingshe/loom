@@ -30,11 +30,10 @@ class UsageLedger:
         self.tool_started: dict[str, float] = {}
 
     def finish_tool(self, tool_name: str) -> None:
-        started = self.tool_started.pop(tool_name, None)
-        if started is not None and self.budget.per_tool_wall_s is not None:
-            if monotonic() - started > self.budget.per_tool_wall_s:
-                from .errors import BudgetExceeded
-                raise BudgetExceeded(StopReason(code="tool_wall_time_exceeded", message=f"tool wall-time budget exceeded: {tool_name}"))
+        # The caller wraps the awaitable in asyncio.wait_for.  This method is
+        # intentionally bookkeeping-only: a completed tool must never be
+        # mistaken for a hard timeout discovered after its side effects.
+        self.tool_started.pop(tool_name, None)
     def reserve_step(self, tool_name: str | None = None) -> None:
         # Check before consuming the reservation: a rejected call never becomes
         # an extra unit of usage, while the call already in flight may be one

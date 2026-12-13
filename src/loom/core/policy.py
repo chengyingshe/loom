@@ -12,6 +12,11 @@ class Policy:
     def __init__(self, mode: PolicyMode = PolicyMode.DEFAULT):
         self.mode = mode
         self._approved: set[tuple[str, str]] = set()
+        self._deny_rules: list[Any] = []
+
+    def add_deny_rule(self, rule) -> None:
+        """Add a monotonic rule; rules can only turn an action into denial."""
+        self._deny_rules.append(rule)
 
     @staticmethod
     def _fingerprint(action: Action) -> tuple[str, str]:
@@ -23,6 +28,8 @@ class Policy:
 
     def check(self, action: Action) -> Decision:
         effect = action.args.get("side_effect")
+        if any(rule(action) for rule in self._deny_rules):
+            return "deny"
         if self.mode is PolicyMode.EXPLORE and action.kind == "tool" and effect not in (None, "read"):
             return "deny"
         if self.mode is PolicyMode.DONT_ASK and action.kind == "tool" and effect not in (None, "read"):

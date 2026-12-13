@@ -90,7 +90,7 @@ class AgentLoop:
         self.messages.append({"role": "user", "content": prompt})
         self.context.emit("message", "user", content=prompt)
         try:
-            result = await self._run_loop()
+            result = await self._run_with_budget()
         except BudgetExceeded as exc:
             result = self._stopped(exc.stop_reason)
         except PolicyDenied as exc:
@@ -117,13 +117,22 @@ class AgentLoop:
                     self.policy.approve(item.action)
                 outputs = await self._execute(pending)
                 self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
-            result = await self._run_loop()
+            result = await self._run_with_budget()
         except BudgetExceeded as exc:
             result = self._stopped(exc.stop_reason)
         except PolicyDenied as exc:
             result = self._stopped(StopReason(code="policy_denied", message=exc.reason))
         await self.middleware.after_run(self.context, result)
         return result
+
+    async def _run_with_budget(self) -> LoopResult | DeferredToolRequests:
+        timeout = self.ledger.budget.wall_s
+        if timeout is None:
+            return await self._run_loop()
+        try:
+            return await asyncio.wait_for(self._run_loop(), timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            raise BudgetExceeded(StopReason(code="wall_time_exceeded", message="wall-time budget exceeded")) from exc
 
     async def _run_loop(self) -> LoopResult | DeferredToolRequests:
         while True:
@@ -206,7 +215,16 @@ class AgentLoop:
             self.context.emit("tool", "started", name=item.name, args=item.validated_args)
             self.ledger.tool_started[item.name] = __import__("time").monotonic()
             try:
-                result = await self.registry.get(item.name).call(**item.validated_args)
+                timeout = self.ledger.budget.per_tool_wall_s
+                call = self.registry.get(item.name).call(**item.validated_args)
+                if timeout is not None:
+                    try:
+                        result = await asyncio.wait_for(call, timeout=timeout)
+                    except asyncio.TimeoutError as exc:
+                        from .errors import BudgetExceeded
+                        raise BudgetExceeded(StopReason(code="tool_wall_time_exceeded", message=f"tool wall-time budget exceeded: {item.name}")) from exc
+                else:
+                    result = await call
                 result = self.context.offload(result)
                 self.journal.outcome(call_id, result)
                 self.context.emit("tool", "completed", name=item.name, result=self.context.distill(result))
