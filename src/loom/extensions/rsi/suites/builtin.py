@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import Counter
-from typing import Any
+from typing import Any, cast
 
 from loom.core import ModelRequest
 from loom.models import ScriptedModel
@@ -33,8 +33,8 @@ class BuiltinSuiteV0:
         if split == "sealed":
             # Local import keeps sealed declarations out of normal proposer paths.
             from .sealed.tasks import sealed_tasks
-            return list(sealed_tasks())
-        return [task for task in self._public if task.split == split]
+            return cast(list[Task], list(sealed_tasks()))
+        return cast(list[Task], [task for task in self._public if task.split == split])
 
     def allowed_tools(self) -> list[ToolSpec]:
         return list(_READ_TOOLS)
