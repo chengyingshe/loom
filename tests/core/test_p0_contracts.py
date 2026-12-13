@@ -243,3 +243,99 @@ def test_deferred_pause_resumes_across_loop_instances_from_journal():
         ]
 
     asyncio.run(run())
+
+
+def test_tool_failure_is_structured_terminal_without_model_retry():
+    async def run():
+        calls = []
+
+        @tool()
+        async def broken(value: str) -> str:
+            calls.append(value)
+            raise RuntimeError("backend unavailable")
+
+        agent = simple_agent(
+            model=ScriptedModel([
+                {"tool_call": {"name": "broken", "arguments": {"value": "x"}}},
+                {"text": "must not continue"},
+            ]),
+            tools=[broken],
+        )
+        result = await agent.run("run it")
+        assert result.stop_reason.code == "tool_failed"
+        assert "broken" in result.output
+        assert calls == ["x"]
+        assert [event["kind"] for event in agent.loop.journal.events] == [
+            "tool_intent", "tool_failure"
+        ]
+
+    asyncio.run(run())
+
+
+def test_per_tool_max_calls_is_enforced_as_structured_budget_stop():
+    async def run():
+        calls = []
+
+        @tool()
+        async def ping(value: str) -> str:
+            calls.append(value)
+            return value
+
+        agent = simple_agent(
+            model=ScriptedModel([
+                {"tool_call": {"name": "ping", "arguments": {"value": "one"}}},
+                {"tool_call": {"name": "ping", "arguments": {"value": "two"}}},
+            ]),
+            tools=[ping],
+            budget=Budget(per_tool=1),
+        )
+        result = await agent.run("ping twice")
+        assert result.stop_reason.code == "tool_calls_exceeded"
+        assert calls == ["one"]
+
+    asyncio.run(run())
+
+
+def test_journal_fork_is_independent_and_reuses_completed_tool_outcome():
+    async def run():
+        writes = []
+
+        @tool(side_effect="write")
+        async def write_once(value: str) -> str:
+            writes.append(value)
+            return f"written:{value}"
+
+        parent = CoreJournal()
+        agent = simple_agent(
+            model=ScriptedModel([
+                {"tool_call": {"name": "write_once", "arguments": {"value": "x"}}},
+                {"text": "parent done"},
+            ]),
+            tools=[write_once], journal=parent,
+        )
+        assert (await agent.run("write")).output == "parent done"
+        child = parent.fork()
+        child_agent = simple_agent(
+            model=ScriptedModel([
+                {"tool_call": {"name": "write_once", "arguments": {"value": "x"}}},
+                {"text": "child done"},
+            ]),
+            tools=[write_once], journal=child,
+        )
+        assert (await child_agent.run("replay")).output == "child done"
+        assert writes == ["x"]
+        assert len(parent.events) == 2
+        assert len(child.events) == 3
+        child.append("branch_only", value="child")
+        assert all(event["kind"] != "branch_only" for event in parent.events)
+
+    asyncio.run(run())
+
+
+def test_signed_token_accepts_valid_payload_and_rejects_tampering():
+    journal = CoreJournal(secret=b"test-secret")
+    token = journal.issue_token("approval:run-1")
+    assert journal.verify_token(token)
+    assert not journal.verify_token(token.replace("run-1", "run-2"))
+    assert not journal.verify_token(token + "x")
+    assert not journal.verify_token("not-a-signed-token")
