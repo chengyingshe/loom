@@ -6,6 +6,7 @@ P0 completeness audit and hardening on `lane/core`.
 ## Completed
 - Added canonical AG-UI `RUN_*`/`STEP_*`/`TEXT_MESSAGE_*`/`TOOL_CALL_*` mapping with completeness coverage.
 - Added CORE-5 hard per-tool and global wall-clock cancellation via `asyncio.wait_for`; timed-out tool coroutines are cancelled before structured stop.
+- Added CORE-5 contract tests proving timed-out tool side effects do not complete or journal an outcome, slow model chains stop structurally, and a fresh loop resumes without replaying completed journal writes.
 - Added CORE-4 exact external-tool approval evidence and monotonic deny-rule tightening coverage.
 - Added CORE-3 stream/run views; CORE-4 exact validated-argument approval memory; CORE-5 budget presets; CORE-8 generic RunContext with artifact offload/readback, distillation, and untrusted markers.
 - Added `coordination/P0-AUDIT.md`, a requirement-by-requirement CORE-1..9 and WF-1..9 audit with evidence tests and explicit partial/unsupported gaps.
@@ -14,10 +15,12 @@ P0 completeness audit and hardening on `lane/core`.
 - Added focused P0 hardening tests for retryable invalid arguments and event stream completeness.
 
 ## Verification
-- `UV_INDEX_URL=https://mirrors.aliyun.com/pypi/simple UV_LOCK_TIMEOUT=600 uv run --extra dev pytest -q`: **79 passed** (two dependency deprecation warnings only).
+- `uv run --extra dev pytest -q`: **98 passed** (one dependency deprecation warning).
 - `uv run python examples/01_hello_agent.py`: **exit 0**.
 - `uv run python examples/02_approval_agent.py`: **exit 0**.
-- `uv run python examples/03_research_workflow.py`: **exit 0**; `json_matches_fixture: True`, expected paused human checkpoint.
+- `uv run python examples/01_hello_agent.py`: **exit 0**.
+- `uv run python examples/02_approval_agent.py`: **exit 0**.
+- `uv run python examples/03_research_workflow.py`: not run in this round; prior verified **exit 0** with `json_matches_fixture: True`, expected paused human checkpoint.
 - Plain `python3 examples/01..03` was also attempted but fails outside the project environment with `ModuleNotFoundError: loom`; `uv run python` is the authoritative project-environment run.
 
 ## Remaining P0 gaps

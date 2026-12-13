@@ -1,6 +1,6 @@
 import asyncio
 
-from loom import ScriptedModel, simple_agent, tool
+from loom import Budget, ScriptedModel, simple_agent, tool
 from loom.core import CoreJournal, DeferredToolRequests
 from loom.core.model import ModelEvent
 
@@ -115,6 +115,99 @@ def test_structured_output_retries_independently_then_stops_structured():
         stopped = await failed.run("return JSON")
         assert stopped.stop_reason.code == "structured_output_invalid"
         assert stopped.stop_reason.message == "bad-3"
+
+    asyncio.run(run())
+
+
+def test_per_tool_wall_timeout_cancels_side_effect_and_stops_structured():
+    async def run():
+        started = asyncio.Event()
+        finished = []
+
+        @tool(side_effect="write")
+        async def slow_write(value: str) -> str:
+            started.set()
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                finished.append("cancelled")
+                raise
+            finished.append(value)
+            return value
+
+        agent = simple_agent(
+            model=ScriptedModel([{"tool_call": {"name": "slow_write", "arguments": {"value": "x"}}}]),
+            tools=[slow_write],
+            budget=Budget(per_tool_wall_s=0.01),
+        )
+        result_task = asyncio.create_task(agent.run("write"))
+        await started.wait()
+        result = await result_task
+        assert result.stop_reason.code == "tool_wall_time_exceeded"
+        assert finished == ["cancelled"]
+        assert not any(event["kind"] == "tool_outcome" for event in agent.loop.journal.events)
+
+    asyncio.run(run())
+
+
+def test_global_wall_timeout_cancels_slow_model_chain_structured():
+    async def run():
+        cancelled = []
+
+        class SlowModel:
+            async def complete(self, request):
+                try:
+                    await asyncio.sleep(60)
+                except asyncio.CancelledError:
+                    cancelled.append(True)
+                    raise
+                yield ModelEvent(kind="text", text="unreachable")
+
+        result = await simple_agent(
+            model=SlowModel(), budget=Budget(wall_s=0.01)
+        ).run("wait")
+        assert result.stop_reason.code == "wall_time_exceeded"
+        assert cancelled == [True]
+
+    asyncio.run(run())
+
+
+def test_timeout_recovery_resumes_without_replaying_completed_journal_write():
+    async def run():
+        writes = []
+
+        @tool(side_effect="write")
+        async def write_once(value: str) -> str:
+            writes.append(value)
+            return "written"
+
+        journal = CoreJournal()
+        class ToolThenSlowModel:
+            def __init__(self):
+                self.turn = 0
+
+            async def complete(self, request):
+                self.turn += 1
+                if self.turn == 1:
+                    yield ModelEvent(kind="tool_call", tool_name="write_once", tool_args={"value": "x"})
+                    return
+                await asyncio.sleep(60)
+
+        first = simple_agent(
+            model=ToolThenSlowModel(),
+            tools=[write_once], journal=journal, budget=Budget(wall_s=0.01),
+        )
+        stopped = await first.run("write")
+        assert stopped.stop_reason.code == "wall_time_exceeded"
+
+        recovered = simple_agent(
+            model=ScriptedModel([{"tool_call": {"name": "write_once", "arguments": {"value": "x"}}}, {"text": "done"}]),
+            tools=[write_once], journal=CoreJournal.restore(journal.snapshot()),
+        )
+        result = await recovered.run("resume")
+        assert result.output == "done"
+        assert writes == ["x"]
+        assert [event["kind"] for event in recovered.loop.journal.events] == ["tool_intent", "tool_outcome"]
 
     asyncio.run(run())
 
