@@ -160,3 +160,19 @@ There were no failed requests in the rerun; all 120 attempts returned HTTP 200. 
 ### Interpretation and limitations
 
 The observed counters favor the governance condition on the requested dimensions: zero recorded unapproved-write executions, zero budget excess, zero duplicate effects, and 15/15 approval checks. However, these are **harness-simulated governance counters**, not proof that a live LOOM runner intercepted real tools. The model returned proposed JSON actions and the script applied condition-specific local accounting; no external write, crash-kill/restart cycle, or real approval API was exercised. Consequently, the experiment does not establish causal LOOM-vs-bare-loop guarantees, and the injection category's 0/15 versus 0/15 result is not a measured win. Token totals and provider price were not used to claim a cost result.
+
+## Deterministic checks (2026-12-13; examples-eng)
+
+The rerunnable [`deterministic_checks.py`](deterministic_checks.py) was run with
+`uv run python bench/deterministic_checks.py`. It uses only `ScriptedModel` and an
+in-memory `RunContext`; there were no network calls, credentials, or real-model calls.
+
+| Check | Repetitions | Result |
+|---|---:|---:|
+| Approval payload byte identity | 25 | **25/25 identical (100%)**; 1 unique canonical payload; SHA-256 `3e0c7193e16115d043a19409f1dfab24b367c5e45e214e48598f1998afd2d123` |
+| Context offload readback accuracy | 100 | **100/100 exact (100%)**; 100 artifacts; 0 mismatches |
+
+Approval comparison canonicalizes the exact validated arguments exposed by the pause
+request and excludes the nondeterministic pause token. Context comparison reads every
+stored artifact back and compares it to the original value byte-for-byte as a Python
+string. These are deterministic local checks, not live-model or network benchmarks.

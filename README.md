@@ -26,9 +26,9 @@ The hard part of production agents is not one model call, but everything around 
 | --- | --- |
 | `loom.core` | Async agent loop, typed Tool contract, event stream, Policy gate, Budget ledger, journal/checkpoint, deferred approval, replay/fork, narrow Model protocol. |
 | `loom.workflow` | WorkflowSpec IR, static validation, deterministic Runner, node checkpointing, pause/resume, Builder API and code export. |
-| `loom.harness` | Ready-made presets (`simple_agent`, `deep_agent`, `coding_agent`, `research_agent`) assembled from middleware: planning, filesystem memory, subagents, summarization. *(planned, P1)* |
-| `loom.extensions` | MCP client/server, Skills (`SKILL.md`) loading, three-tier trust with hash pinning for external tools. *(planned, P1)* |
-| Studio | Visual editor/debugger for WorkflowSpec: import existing Python agent code via AST, drag-and-drop orchestration, export a runnable Python script. *(planned, P2)* |
+| `loom.harness` | Ready-made presets (`simple_agent`, `deep_agent`, `coding_agent`, `research_agent`) assembled from middleware: planning, filesystem memory, subagents, summarization. *(P1 complete)* |
+| `loom.extensions` | MCP client/server, Skills (`SKILL.md`) loading, three-tier trust with hash pinning for external tools. *(P1 complete)* |
+| Studio | Visual editor/debugger for WorkflowSpec: import existing Python agent code via AST, drag-and-drop orchestration, export a runnable Python script. *(complete)* |
 
 ## Quick start
 
@@ -68,6 +68,12 @@ Examples are executable specifications, written before the framework they exerci
 - `examples/01_hello_agent.py` — minimal core, tool contract, budget termination.
 - `examples/02_approval_agent.py` — write-tool approval: pause, approve, resume; reject and replan.
 - `examples/03_research_workflow.py` — Builder orchestration with parallel join, gate retry, human approval; JSON spec hashes identically.
+- `examples/04_deep_agent_task.py` — completed P1 deep-agent harness preset with deterministic planning and filesystem memory.
+- `examples/05_mcp_and_skills.py` — completed P1 MCP/Skills discovery, trust, and sandbox example.
+- `examples/06_studio_roundtrip.py` — completed Studio import, edit, export, and independent execution round trip.
+- `examples/07_sell_outreach.py` — completed human-confirmed outreach integration with suppression and idempotency checks.
+- `examples/deep_research_agent/` — completed deep-research demo with a local knowledge fixture.
+- `examples/medical_assistant/` — completed medical-assistant demo using a local knowledge base and safety boundaries.
 
 ## Documentation
 
@@ -77,9 +83,9 @@ Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete
 
 ## Status and roadmap
 
-- **P0 Core + Workflow** — in progress. Exit gate: Examples 1–3 green, crash recovery with zero duplicate side effects, replay consistent across 100 runs.
-- **P1 Harness + Extensions** — presets, MCP/Skills, three-tier trust; first self-use validation is an outreach agent with human-confirmed sending.
-- **P2 Studio** — AST import, canvas orchestration, script export.
+- **P0 Core + Workflow** — complete: Examples 1–3, crash recovery, and 100-run replay checks are green.
+- **P1 Harness + Extensions** — complete: presets, MCP/Skills, three-tier trust, deep-research and medical demos, and human-confirmed outreach validation.
+- **Studio** — complete: AST import, canvas orchestration, script export, and round-trip example.
 - **P3 Release** — `loomai` on PyPI (`import loom`), benchmark comparison against mainstream harnesses with pre-registered methodology.
 
 ## Contributing

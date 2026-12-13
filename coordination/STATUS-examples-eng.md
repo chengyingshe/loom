@@ -30,3 +30,9 @@
 
 ## Blockers
 - None in implementation; full-suite environment issue noted above.
+
+## Examples reinforcement (2026-12-13)
+- Updated README and bilingual examples indexes to cover Examples 01–07 plus the `deep_research_agent` and `medical_assistant` demos.
+- Marked P0, P1, and Studio status complete based on the checked-in deterministic examples and tests.
+- Added `bench/deterministic_checks.py`: 25/25 approval payloads identical and 100/100 context offload readbacks exact.
+- Appended the reproducible results to `bench/RESULTS.md`; no network or real model calls were made.
