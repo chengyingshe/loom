@@ -8,6 +8,7 @@ import pytest
 from loom.extensions.rsi import Archive, ExperimentConfig
 from loom.extensions.rsi.governor import GateRejected, Governor, Usage
 from loom.extensions.rsi.real_client import Sub2APIClient, load_sub2api_key
+from loom.extensions.rsi.suites.tasks import BuiltinTask
 
 
 def test_request_user_agent_usage_and_pricing():
@@ -66,6 +67,31 @@ def test_governor_blocks_before_over_budget_call(tmp_path):
         called = True
     assert not called
     assert governor.experiment.task_runs == 1 and governor.experiment.model_calls == 1
+
+
+def test_extraction_checker_accepts_flat_semantics_and_metadata():
+    task = BuiltinTask("dev-extract-01", "dev", "extraction", 0)
+    expected = task.expected(1701)
+    assert task.check({**expected, "seed": 1701, "metadata": "ignored"}).success
+    assert not task.check({**expected, "age": expected["age"] + 1, "seed": 1701}).success
+
+
+def test_archive_checkpoint_is_arm_specific(tmp_path):
+    archive = Archive(tmp_path)
+    archive.record_evaluation("same", arm="main", split="dev", task_id="t", seed=1,
+                              success=True, score=1)
+    assert archive.evaluation("same", arm="main", split="dev", task_id="t", seed=1)
+    assert archive.evaluation("same", arm="ablation", split="dev", task_id="t", seed=1) is None
+
+
+def test_governor_cumulative_initial_usage_blocks_before_call(tmp_path):
+    config = ExperimentConfig(output_dir=tmp_path, budget_cost_cap=50, task_run_cap=300,
+                              model_call_cap=300)
+    governor = Governor(config)
+    governor.experiment = Usage(task_runs=299, model_calls=299, cost=49.9)
+    with pytest.raises(GateRejected):
+        governor.reserve_run("next", Usage(task_runs=2, model_calls=1, cost=.01))
+    assert governor.experiment.task_runs == 299
 
 
 def test_key_never_enters_archive_or_logs(tmp_path, caplog):

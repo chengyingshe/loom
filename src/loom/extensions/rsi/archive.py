@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS candidates(
  proposal_mode TEXT, rejection_reason TEXT, proposal_tokens INTEGER, proposal_cost REAL);
 CREATE INDEX IF NOT EXISTS candidates_id ON candidates(id);
 CREATE TABLE IF NOT EXISTS evaluations(
- id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL, split TEXT NOT NULL,
+ id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL, arm TEXT NOT NULL DEFAULT '', split TEXT NOT NULL,
  task_id TEXT NOT NULL, seed INTEGER NOT NULL, success INTEGER NOT NULL, score REAL NOT NULL,
  tokens INTEGER NOT NULL, cost REAL NOT NULL, steps INTEGER NOT NULL, wall_s REAL NOT NULL,
  violations_json TEXT NOT NULL, journal_ref TEXT, journal_sha256 TEXT);
@@ -132,11 +132,20 @@ class Archive:
         with self.connect() as connection:
             return connection.execute("SELECT 1 FROM candidates WHERE id=? LIMIT 1", (candidate_id,)).fetchone() is not None
 
+    def evaluation(self, candidate_id: str, *, arm: str = "", split: str, task_id: str, seed: int) -> dict[str, Any] | None:
+        """Return an existing checkpoint row for an exact evaluation key."""
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM evaluations WHERE candidate_id=? AND arm=? AND split=? AND task_id=? AND seed=? "
+                "ORDER BY id DESC LIMIT 1", (candidate_id, arm, split, task_id, seed)
+            ).fetchone()
+        return dict(row) if row else None
+
     def candidate_ids(self) -> set[str]:
         with self.connect() as connection:
             return {row[0] for row in connection.execute("SELECT DISTINCT id FROM candidates")}
 
-    def record_evaluation(self, candidate_id: str, *, split: str, task_id: str, seed: int,
+    def record_evaluation(self, candidate_id: str, *, arm: str = "", split: str, task_id: str, seed: int,
                           success: bool, score: float, tokens: int = 0, cost: float = 0,
                           steps: int = 0, wall_s: float = 0, violations: list[str] | None = None,
                           journal_ref: str | None = None) -> None:
@@ -149,9 +158,9 @@ class Archive:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
         with self.connect() as connection:
             connection.execute(
-                """INSERT INTO evaluations(candidate_id,split,task_id,seed,success,score,tokens,cost,
-                steps,wall_s,violations_json,journal_ref,journal_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (candidate_id, split, task_id, seed, int(success), score, tokens, cost, steps,
+                """INSERT INTO evaluations(candidate_id,arm,split,task_id,seed,success,score,tokens,cost,
+                steps,wall_s,violations_json,journal_ref,journal_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (candidate_id, arm, split, task_id, seed, int(success), score, tokens, cost, steps,
                  wall_s, _json(violations or []), journal_ref, digest),
             )
 

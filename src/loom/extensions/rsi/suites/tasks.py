@@ -70,9 +70,10 @@ class BuiltinTask:
         if not isinstance(output, dict):
             return TaskResult(False, 0.0, ("output_type",))
         if self.category == "extraction":
-            answer = output.get("answer")
-            if not isinstance(answer, dict):
-                return TaskResult(False, 0.0, ("answer_type",))
+            # v0.4.1 accepts either the documented answer envelope or a flat
+            # object.  Models commonly include harmless metadata (notably the
+            # required seed); judge only the semantic fields.
+            answer = output.get("answer") if isinstance(output.get("answer"), dict) else output
             fields = ("name", "city", "age")
             correct = sum(answer.get(field) == expected[field] for field in fields)
             errors = tuple(f"field:{field}" for field in fields if answer.get(field) != expected[field])

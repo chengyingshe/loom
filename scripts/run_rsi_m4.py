@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -18,7 +17,11 @@ from loom.extensions.rsi.proposer import propose_random, propose_reflective
 from loom.extensions.rsi.real_client import Sub2APIClient, load_sub2api_key
 from loom.extensions.rsi.suites import BuiltinSuiteV0
 
-ROOT = Path("/home/ubuntu/loom-rsi-m4")
+ROOT = Path("/home/ubuntu/loom-rsi-m4b")
+# M4 v0.4.1 carries the two immutable first-attempt ledgers into every gate.
+PRIOR_TASK_RUNS = 88
+PRIOR_COST_CNY = 2.557660
+PRIOR_MODEL_CALLS = 103
 SEALED_FILE = Path(__file__).parents[1] / "src/loom/extensions/rsi/suites/sealed/tasks.py"
 MODEL = "gpt-5.6-sol"
 BASE_URL = "https://sub2api.chengying-she.top/v1"
@@ -36,18 +39,22 @@ def canonical(value: Any) -> str:
 def preregistration() -> tuple[dict[str, Any], str]:
     sealed = sealed_commitment([SEALED_FILE])
     data = {
-        "protocol": "loom-rsi-m4-v0.4", "frozen": True, "model": MODEL, "base_url": BASE_URL,
+        "protocol": "loom-rsi-m4-v0.4.1", "frozen": True, "model": MODEL, "base_url": BASE_URL,
+        "revision_reason": "Checker now ignores harmless metadata and accepts flat semantic extraction output; resume uses append-only archive checkpoints; prior attempts are included in cumulative gates.",
+        "execution": "nohup detached process with heartbeat.json; --resume reuses completed archive evaluations without calls",
+        "cumulative_prior": {"task_runs": PRIOR_TASK_RUNS, "cost_cny_upper_bound": PRIOR_COST_CNY, "model_calls": PRIOR_MODEL_CALLS},
         "generations": 3, "population_per_arm_per_generation": 1,
         "full_protocol_reference": {"population": 8, "screen": 12, "full_dev": 20,
                                     "validation": 10, "finalists": 3, "sealed_seeds": 3},
-        "scaled_cascade": {"screen_tasks": 2, "screen_seeds": 1, "full_dev_tasks": 2,
+        "scaled_cascade": {"screen_tasks": 1, "screen_seeds": 1, "full_dev_tasks": 1,
                            "full_dev_seeds": 1, "validation_tasks": 1, "validation_seeds": 1,
                            "finalists_per_evolution_arm": 1, "sealed_tasks": 10, "sealed_seeds": 3},
-        "scaling_reason": "Full four-arm cascade exceeds 300 task-runs; equal evolutionary arms receive "
-                          "3 generations x 1 candidate and identical 5-run dev/validation budgets.",
-        "arm_task_run_budgets": {arm: 45 for arm in ARMS},
+        "scaling_reason": "Cumulative model-call cap leaves 197 calls after prior attempts; equal arms receive "
+                          "3 generations x 1 candidate, identical 6-run dev/validation budgets, and 30 sealed runs.",
+        "arm_task_run_budgets": {arm: 36 for arm in ARMS},
         "shared_task_runs": {"connectivity_probe": 1, "seed_dev_selection": 8,
                              "best_seed_sealed_baseline": 30},
+        "new_protocol_task_run_cap": 200,
         "global_caps": {"cost_cny": 50.0, "task_runs": 300, "model_calls": 300},
         "prices_cny_per_million_tokens": {"input": INPUT_PRICE, "output": OUTPUT_PRICE,
                                            "policy": "conservative configured estimate from returned usage"},
@@ -88,11 +95,16 @@ class Experiment:
                                   task_run_cap=300, model_call_cap=300,
                                   prices={"input_per_million_cny": INPUT_PRICE,
                                           "output_per_million_cny": OUTPUT_PRICE})
-        self.archive = Archive(ROOT); self.archive.start_experiment(config)
+        self.archive = Archive(ROOT)
+        if not self.archive.rows("experiments"):
+            self.archive.start_experiment(config)
         archived = self.archive.rows("experiments")[0]["config_hash"]
         (ROOT / "archive_config.sha256").write_text(archived + "  config.json\n", encoding="utf-8")
         self.archive.record_sealed_commitment(config.experiment_id, prereg["sealed_commitment_sha256"])
         self.governor = Governor(config)
+        self.governor.experiment.task_runs = PRIOR_TASK_RUNS
+        self.governor.experiment.cost = PRIOR_COST_CNY
+        self.governor.experiment.model_calls = PRIOR_MODEL_CALLS
         self.client = Sub2APIClient(load_sub2api_key(), base_url=BASE_URL, model=MODEL,
                                     input_price_per_million=INPUT_PRICE,
                                     output_price_per_million=OUTPUT_PRICE, max_retries=3)
@@ -102,6 +114,9 @@ class Experiment:
 
     def call(self, ledger_id: str, prompt: str, *, task_run: bool, max_tokens: int = 500,
              temperature: float = 0.0):
+        (ROOT / "heartbeat.json").write_text(json.dumps({"status": "calling", "ledger_id": ledger_id,
+            "cumulative_task_runs": self.governor.experiment.task_runs,
+            "cumulative_cost_cny": self.governor.experiment.cost}), encoding="utf-8")
         projected = Usage(task_runs=int(task_run), model_calls=1, cost=0.25)
         self.governor.reserve_run(ledger_id, projected)
         reply = self.client.complete(prompt, max_tokens=max_tokens, temperature=temperature)
@@ -111,6 +126,13 @@ class Experiment:
         return reply, usage
 
     def evaluate(self, arm: str, candidate: Candidate, task, seed: int) -> dict[str, Any]:
+        checkpoint = self.archive.evaluation(candidate.candidate_id, arm=arm, split=task.split, task_id=task.id, seed=seed)
+        if checkpoint is not None:
+            row = {"arm": arm, "candidate_id": candidate.candidate_id, "generation": candidate.generation,
+                   "task": task.id, "split": task.split, "seed": seed, "success": bool(checkpoint["success"]),
+                   "cost": checkpoint["cost"], "tokens": checkpoint["tokens"], "journal": checkpoint["journal_ref"]}
+            self.rows.append(row)
+            return row
         reply, usage = self.call(f"{arm}:{candidate.candidate_id}", prompt_for(candidate, task.build_input(seed)),
                                  task_run=True)
         try:
@@ -123,7 +145,7 @@ class Experiment:
         journal.write_text(canonical({"task_id": task.id, "seed": seed, "output": output,
                                       "success": checked.success, "usage": usage.__dict__}) + "\n", encoding="utf-8")
         relative = str(journal.relative_to(ROOT))
-        self.archive.record_evaluation(candidate.candidate_id, split=task.split, task_id=task.id,
+        self.archive.record_evaluation(candidate.candidate_id, arm=arm, split=task.split, task_id=task.id,
                                        seed=seed, success=checked.success, score=checked.score,
                                        tokens=usage.tokens, cost=usage.cost, steps=usage.steps,
                                        journal_ref=relative)
@@ -137,9 +159,8 @@ class Experiment:
 
     def run_candidate_budget(self, arm: str, candidate: Candidate, generation: int) -> float:
         dev = self.suite.tasks("dev")
-        tasks = dev[(generation - 1) * 2:generation * 2]
+        tasks = dev[(generation - 1):generation]
         results = [self.evaluate(arm, candidate, task, SEEDS[0]) for task in tasks]
-        results += [self.evaluate(arm, candidate, task, SEEDS[1]) for task in tasks]
         results += [self.evaluate(arm, candidate, self.suite.tasks("validation")[generation - 1], SEEDS[0])]
         return sum(row["success"] for row in results) / len(results)
 
@@ -156,7 +177,12 @@ class Experiment:
             rows = [self.evaluate("seed_selection", candidate, task, SEEDS[0])
                     for task in self.suite.tasks("dev")[:2]]
             seed_scores.append((sum(row["success"] for row in rows), candidate))
-        best_seed = min(seed_scores, key=lambda item: (-item[0], item[1].candidate_id))[1]
+        best_count, best_seed = min(seed_scores, key=lambda item: (-item[0], item[1].candidate_id))
+        gate = {"successes": best_count, "total": 2, "rate": best_count / 2, "passed": best_count / 2 >= .20}
+        (ROOT / "seed_gate.json").write_text(json.dumps(gate, indent=2), encoding="utf-8")
+        if not gate["passed"]:
+            self.archive.finish_experiment(self.governor.config.experiment_id, "task_set_discrimination_insufficient")
+            raise RuntimeError("task set discrimination insufficient: best seed dev success <20%")
 
         finalists: dict[str, Candidate] = {}
         for arm in ("main_reflective", "greedy_no_archive", "random_mutation"):
@@ -205,8 +231,8 @@ class Experiment:
                 parent = candidate if arm == "greedy_no_archive" else best[1]
             finalists[arm] = best[1]
 
-        # Equal-compute no-evolution arm: 15 dev/validation retries and majority-vote reporting.
-        retry_tasks = self.suite.tasks("dev")[:4] + self.suite.tasks("validation")[:1]
+        # Equal-compute no-evolution arm: six retries plus the same 30 sealed runs.
+        retry_tasks = self.suite.tasks("dev")[:1] + self.suite.tasks("validation")[:1]
         for task in retry_tasks:
             for seed in SEEDS:
                 self.evaluate("retry_vote", best_seed, task, seed)
@@ -286,14 +312,17 @@ class Experiment:
 
 def main() -> int:
     resume = "--resume" in sys.argv
-    if resume:
-        raise SystemExit("resume is not implemented; preserve the stopped evidence and start a fresh registered run")
-    if ROOT.exists():
-        shutil.rmtree(ROOT)
-    ROOT.mkdir(parents=True)
     config, digest = preregistration()
-    (ROOT / "preregistration.json").write_text(json.dumps(config, indent=2, sort_keys=True), encoding="utf-8")
-    (ROOT / "preregistration.sha256").write_text(digest + "  preregistration.json\n", encoding="utf-8")
+    if resume:
+        existing = json.loads((ROOT / "preregistration.json").read_text(encoding="utf-8"))
+        if existing != config:
+            raise SystemExit("frozen preregistration mismatch")
+    else:
+        if ROOT.exists():
+            raise SystemExit(f"refusing to overwrite existing experiment directory: {ROOT}")
+        ROOT.mkdir(parents=True)
+        (ROOT / "preregistration.json").write_text(json.dumps(config, indent=2, sort_keys=True), encoding="utf-8")
+        (ROOT / "preregistration.sha256").write_text(digest + "  preregistration.json\n", encoding="utf-8")
     # Config and hash are durably written before credential loading or any network call.
     experiment = Experiment(config, digest)
     experiment.run()
