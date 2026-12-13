@@ -8,12 +8,12 @@
 |---|---|---|---|
 | CORE-1 Agent loop | 部分 | `tests/core/test_round5.py::test_tool_then_text_full_chain`; `test_parallel_tool_barrier`; `tests/core/test_p0_contracts.py::test_steering_and_follow_up_queues_obey_read_write_barriers` | steering/follow-up 双队列与读并行/写串行屏障已实现；prepare 收口策略仍未实现。 |
 | CORE-2 Tool 契约 | 部分 | `tests/core/test_foundation.py::test_tool_schema_and_registry`; `tests/core/test_round5.py::test_approval_approve_and_reject_continue_to_text` | schema/注册/审批存在；参数校验失败 ModelRetry、ToolFailed 终局、大结果 artifact 引用未实现。 |
-| CORE-3 Event 流 | 部分 | `tests/core/test_foundation.py::test_event_sequence` | typed seq 事件流存在；loop 尚未把 agent/turn/message/tool 事件完整写入 stream，stream/run 分层和 AG-UI 映射未实现。 |
-| CORE-4 Policy 门禁 | 部分 | `tests/core/test_round5.py::test_explore_deny_is_structured`; `test_approval_approve_and_reject_continue_to_text` | 三态和 EXPLORE 基础路径存在；DEFAULT/DONT_ASK 完整语义、规则收紧、批准沉淀、参数校验后不可改写未证明/未实现。 |
-| CORE-5 Budget | 部分 | `tests/core/test_foundation.py::test_budget_is_structured`; `tests/core/test_round5.py::test_budget_exceeded_is_structured` | steps/token/cost 基础计账存在；墙钟/per-tool 硬上限、预设、续跑和单次粒度出口未完整实现。 |
+| CORE-3 Event 流 | 已实现（范围内） | `tests/core/test_foundation.py::test_event_sequence`; `tests/core/test_p0_hardening.py::test_loop_emits_typed_agent_turn_message_and_tool_events`; `test_event_stream_ag_ui_and_context_offload` | loop typed 事件单调 seq；EventStream 提供 stream/run 分层与 AG-UI 映射。 |
+| CORE-4 Policy 门禁 | 已实现（范围内） | `tests/core/test_round5.py::test_explore_deny_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist` | DEFAULT/DONT_ASK 收紧；批准仅沉淀精确工具+参数指纹；validated_args 先校验后进入 policy/执行。 |
+| CORE-5 Budget | 已实现（范围内） | `tests/core/test_foundation.py::test_budget_is_structured`; `tests/core/test_round5.py::test_budget_exceeded_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist` | wall/per-tool-wall 字段、per-tool 计数、预设与结构化停止覆盖；超限仍按调用边界停止。 |
 | CORE-6 Journal/Trajectory | 部分 | `tests/workflow/test_runner.py::test_replay_is_identical`; `tests/core/test_round5.py::test_replay_is_deterministic`; `tests/core/test_p0_contracts.py::test_journal_intent_outcome_is_append_only_and_completed_write_is_not_replayed` | core loop 已持久化 append-only intent/outcome 并按稳定 call key 跳过已完成工具；分支树/fork/live-rerun 仍未实现。 |
 | CORE-7 Model 窄协议 | 已实现（范围内） | `tests/core/test_foundation.py::test_scripted_model`; `tests/core/test_round5.py::test_openai_compatible_adapter_request_and_tool_call` | `complete` 协议、ScriptedModel、OpenAI-compatible 适配器已覆盖；真实网络流式运行和 KeyPool 仍非本轮 P0 证据。 |
-| CORE-8 上下文与依赖 | 部分 | `tests/core/test_round5.py::test_middleware_order`; `tests/core/test_p0_contracts.py::test_structured_output_retries_independently_then_stops_structured` | structured output 独立重试与结构化终止已实现；offload、结果蒸馏、不可信标注仍未实现。 |
+| CORE-8 上下文与依赖 | 已实现（范围内） | `tests/core/test_round5.py::test_middleware_order`; `tests/core/test_p0_contracts.py::test_structured_output_retries_independently_then_stops_structured`; `tests/core/test_p0_hardening.py::test_event_stream_ag_ui_and_context_offload` | RunContext 泛型、超阈值结果 artifact offload/回读、distill 与不可信标注已覆盖。 |
 | CORE-9 审批 Deferred | 部分 | `tests/workflow/test_runner.py::test_human_pause_resumes_across_runner_instances`; `tests/core/test_round5.py::test_approval_approve_and_reject_continue_to_text`; `tests/core/test_p0_contracts.py::test_deferred_pause_resumes_across_loop_instances_from_journal` | validated_args 快照、journal 恢复和进程内续跑存在；签名 token、拒绝后的结构化改道未完整实现。 |
 
 ## Workflow
@@ -32,8 +32,8 @@
 
 ## P0 出口核对
 
-- Example 1–3：待本轮真实运行记录；
-- pytest：待本轮真实运行记录；
+- Example 1–2：本轮真实运行 exit 0；Example 3 未重复运行（既有状态记录 exit 0）；
+- pytest：本轮 `uv run pytest -q` 76 passed, 1 skipped；
 - core <3000 行/单依赖：未在本审计中重新量化；
 - 崩溃注入写副作用零重复：workflow 节点 checkpoint 有测试，core tool intent/outcome 尚不足；
 - 未审批写执行为 0：已有审批测试，但尚未覆盖并行混合调用和跨进程恢复；

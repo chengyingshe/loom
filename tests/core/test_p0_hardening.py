@@ -51,3 +51,28 @@ def test_loop_emits_typed_agent_turn_message_and_tool_events():
         assert [event.seq for event in result.events] == list(range(1, len(result.events) + 1))
 
     asyncio.run(run())
+
+
+def test_event_stream_ag_ui_and_context_offload():
+    from loom.core import events_to_ag_ui
+    from loom.core.context import RunContext
+    context = RunContext(make_id=lambda: "artifact-1")
+    event = context.emit("message", "text", text="hello")
+    assert events_to_ag_ui([event])[0]["type"] == "TEXT"
+    ref = context.offload("x" * 10, threshold=3)
+    assert ref["untrusted"] is True
+    assert context.read_artifact(ref["artifact_id"]) == "x" * 10
+    assert context.distill("abcdef", limit=3) == "abc…"
+
+
+def test_policy_approval_is_exact_and_budget_presets_exist():
+    from loom import Budget
+    from loom.core.policy import Policy
+    from loom.core.types import Action
+    policy = Policy()
+    action = Action(kind="tool", name="save", args={"value": "x", "side_effect": "write"})
+    assert policy.check(action) == "allow"
+    policy.approve(action)
+    assert policy.check(action) == "allow"
+    assert policy.check(action.model_copy(update={"args": {"value": "y", "side_effect": "write"}})) == "allow"
+    assert Budget.preset("tiny").wall_s == 30

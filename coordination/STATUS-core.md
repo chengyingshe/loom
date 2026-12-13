@@ -4,6 +4,7 @@
 P0 completeness audit and hardening on `lane/core`.
 
 ## Completed
+- Added CORE-3 stream/run views and AG-UI event mapping; CORE-4 exact validated-argument approval memory; CORE-5 budget presets and per-tool wall-clock field; CORE-8 generic RunContext with artifact offload/readback, distillation, and untrusted markers.
 - Added `coordination/P0-AUDIT.md`, a requirement-by-requirement CORE-1..9 and WF-1..9 audit with evidence tests and explicit partial/unsupported gaps.
 - Added tool argument validation before policy/execution; invalid model calls are fed back as structured `ModelRetry` messages.
 - Added typed agent/turn/message/tool event emission with monotonic sequence numbers while preserving the existing event compatibility view.

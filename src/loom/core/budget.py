@@ -10,12 +10,31 @@ class Budget:
     cost: float | None = None
     wall_s: float | None = None
     per_tool: int | None = None
+    per_tool_wall_s: float | None = None
+    presets: dict[str, "Budget"] | None = None
+
+    @classmethod
+    def preset(cls, name: str) -> "Budget":
+        presets = {"tiny": cls(steps=5, tokens=2_000, wall_s=30),
+                   "standard": cls(steps=20, tokens=20_000, wall_s=300)}
+        try:
+            return presets[name]
+        except KeyError:
+            raise ValueError(f"unknown budget preset: {name}") from None
 
 class UsageLedger:
     def __init__(self, budget: Budget):
         self.budget, self.usage, self.steps = budget, Usage(), 0
         self.started = monotonic()
         self.tool_calls: dict[str, int] = {}
+        self.tool_started: dict[str, float] = {}
+
+    def finish_tool(self, tool_name: str) -> None:
+        started = self.tool_started.pop(tool_name, None)
+        if started is not None and self.budget.per_tool_wall_s is not None:
+            if monotonic() - started > self.budget.per_tool_wall_s:
+                from .errors import BudgetExceeded
+                raise BudgetExceeded(StopReason(code="tool_wall_time_exceeded", message=f"tool wall-time budget exceeded: {tool_name}"))
     def reserve_step(self, tool_name: str | None = None) -> None:
         # Check before consuming the reservation: a rejected call never becomes
         # an extra unit of usage, while the call already in flight may be one

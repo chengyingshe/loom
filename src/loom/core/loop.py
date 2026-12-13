@@ -113,6 +113,8 @@ class AgentLoop:
             if not approve:
                 self.messages.extend({"role": "tool", "content": f"rejected: {reason}"} for _ in pending)
             else:
+                for item in pending:
+                    self.policy.approve(item.action)
                 outputs = await self._execute(pending)
                 self.messages.extend({"role": "tool", "content": str(x)} for x in outputs)
             result = await self._run_loop()
@@ -202,10 +204,15 @@ class AgentLoop:
                 return prior["output"]
             self.journal.intent(call_id, item.name, item.validated_args, item.action.args.get("side_effect", "read"))
             self.context.emit("tool", "started", name=item.name, args=item.validated_args)
-            result = await self.registry.get(item.name).call(**item.validated_args)
-            self.journal.outcome(call_id, result)
-            self.context.emit("tool", "completed", name=item.name)
-            return result
+            self.ledger.tool_started[item.name] = __import__("time").monotonic()
+            try:
+                result = await self.registry.get(item.name).call(**item.validated_args)
+                result = self.context.offload(result)
+                self.journal.outcome(call_id, result)
+                self.context.emit("tool", "completed", name=item.name, result=self.context.distill(result))
+                return result
+            finally:
+                self.ledger.finish_tool(item.name)
         reads = [item for item in items if item.action.args.get("side_effect") == "read"]
         writes = [item for item in items if item.action.args.get("side_effect") != "read"]
         results = list(await asyncio.gather(*(one(item) for item in reads)))
