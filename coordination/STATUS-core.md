@@ -14,10 +14,10 @@ P0 completeness audit and hardening on `lane/core`.
 - Added typed agent/turn/message/tool event emission with monotonic sequence numbers while preserving the existing event compatibility view.
 - Added focused P0 hardening tests for retryable invalid arguments and event stream completeness.
 - Added terminal `ToolFailed` handling, per-tool `timeout_s`/`max_calls` contract fields, journal digest/fork primitives, and HMAC token primitives; retained partial audit status where enforcement evidence is incomplete.
-- Added contract tests for structured `ToolFailed` termination, per-tool call-limit enforcement, independent journal forks with completed-write reuse, and valid/tampered signed tokens.
+- Added contract tests for structured `ToolFailed` termination, per-tool call-limit enforcement, independent journal forks with completed-write reuse, random-secret resume tokens, per-round prepare/terminal tool closure, exclusive scheduling, and valid/tampered/expired tokens.
 
 ## Verification
-- `uv run --extra dev pytest -q`: **115 passed** (one dependency deprecation warning).
+- `uv run pytest -q`: **122 passed** (one dependency deprecation warning).
 - `uv run python examples/01_hello_agent.py`: **exit 0**.
 - `uv run python examples/02_approval_agent.py`: **exit 0**.
 - `uv run python examples/03_research_workflow.py`: not run in this round; prior verified **exit 0** with `json_matches_fixture: True`, expected paused human checkpoint.

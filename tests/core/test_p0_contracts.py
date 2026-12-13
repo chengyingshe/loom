@@ -77,7 +77,7 @@ def test_journal_intent_outcome_is_append_only_and_completed_write_is_not_replay
 
         recovered = simple_agent(
             model=ScriptedModel([{"text": "recovered"}]),
-            tools=[increment], journal=CoreJournal.restore(snapshot),
+            tools=[increment], journal=CoreJournal.restore(snapshot, secret=journal.secret),
         )
         assert (await recovered.run("recover")).output == "recovered"
         assert writes == ["job-1"]
@@ -202,7 +202,7 @@ def test_timeout_recovery_resumes_without_replaying_completed_journal_write():
 
         recovered = simple_agent(
             model=ScriptedModel([{"tool_call": {"name": "write_once", "arguments": {"value": "x"}}}, {"text": "done"}]),
-            tools=[write_once], journal=CoreJournal.restore(journal.snapshot()),
+            tools=[write_once], journal=CoreJournal.restore(journal.snapshot(), secret=journal.secret),
         )
         result = await recovered.run("resume")
         assert result.output == "done"
@@ -233,7 +233,7 @@ def test_deferred_pause_resumes_across_loop_instances_from_journal():
         token = paused.pause_token
         restored_agent = simple_agent(
             model=ScriptedModel([{"text": "continued"}]),
-            tools=[publish], journal=CoreJournal.restore(journal.snapshot()),
+            tools=[publish], journal=CoreJournal.restore(journal.snapshot(), secret=journal.secret),
         )
         result = await restored_agent.resume(token, approve=True)
         assert result.output == "continued"

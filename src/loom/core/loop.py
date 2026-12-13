@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import hmac
 import json
+import secrets
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,7 +21,7 @@ from .types import Action, StopReason
 class CoreJournal:
     """Append-only journal for intents, outcomes, branches, and approvals."""
     events: list[dict[str, Any]] = field(default_factory=list)
-    secret: bytes = field(default_factory=lambda: b"loom-core-resume-v1", repr=False)
+    secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
 
     def append(self, kind: str, **data):
         event = {"seq": len(self.events), "kind": kind, **data}
@@ -30,7 +31,7 @@ class CoreJournal:
     def fork(self, *, at: int | None = None) -> "CoreJournal":
         """Create a child trajectory without mutating this journal."""
         prefix = self.events if at is None else self.events[:at]
-        child = CoreJournal.restore(prefix)
+        child = CoreJournal.restore(prefix, secret=self.secret)
         child.append("fork", parent_seq=len(prefix), parent_digest=self.digest())
         return child
 
@@ -78,7 +79,7 @@ class CoreJournal:
 
     @classmethod
     def restore(cls, events: list[dict[str, Any]], *, secret: bytes | None = None):
-        return cls([dict(event) for event in events], secret=secret or b"loom-core-resume-v1")
+        return cls([dict(event) for event in events], secret=secret if secret is not None else secrets.token_bytes(32))
 
     def pending_approvals(self):
         return [event for event in self.events if event["kind"] == "approval_pending"]
@@ -260,6 +261,7 @@ class AgentLoop:
                 try:
                     validated = self.output_validator(text)
                     if hasattr(validated, "__await__"): validated = await validated
+                    await self._prepare_terminal()
                     return LoopResult(output=validated, usage=self.ledger.usage, events=self.context.events.events)
                 except Exception as exc:
                     if self.output_retries <= 0:
@@ -267,8 +269,18 @@ class AgentLoop:
                     self.output_retries -= 1
                     self.messages.append({"role": "user", "content": f"Structured output validation failed: {exc}. Retry."})
                     continue
+            await self._prepare_terminal()
             result = LoopResult(output=text, usage=self.ledger.usage, events=self.context.events.events)
             return result
+
+    async def _prepare_terminal(self):
+        if self.prepare is None:
+            return
+        terminal = self.prepare(self.messages, [], terminal=True)
+        if hasattr(terminal, "__await__"):
+            terminal = await terminal
+        if terminal is not None:
+            self.messages, _ = terminal
 
     def _stopped(self, reason: StopReason) -> LoopResult:
         return LoopResult(output=reason.message or reason.code, usage=self.ledger.usage,
@@ -314,6 +326,8 @@ class AgentLoop:
         parallel = [item for item in reads if self.registry.get(item.name).concurrency == "parallel"]
         serial = [item for item in reads if self.registry.get(item.name).concurrency != "parallel"]
         results = list(await asyncio.gather(*(one(item) for item in parallel)))
+        # Serial and exclusive tools are deliberately outside the parallel
+        # gather.  Exclusive tools therefore never overlap with any other call.
         for item in serial + writes:
             results.append(await one(item))
         return results
