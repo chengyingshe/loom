@@ -25,6 +25,7 @@ class ExperimentConfig(BaseModel):
     population_size: int = Field(default=8, ge=1)
     budget_cost_cap: float = Field(gt=0)
     task_run_cap: int = Field(default=300, ge=1, le=300)
+    model_call_cap: int = Field(default=300, ge=1, le=300)
     candidate_task_run_cap: int = Field(default=52, ge=1, le=52)
     run_budget: RunBudget = Field(default_factory=RunBudget)
     output_dir: Path

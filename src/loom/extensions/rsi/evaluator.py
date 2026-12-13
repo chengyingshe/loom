@@ -94,13 +94,18 @@ class CascadeEvaluator:
     SCREEN_COUNT = 12
 
     def __init__(self, *, suite: Any, archive: Archive, governor: Governor, executor: Executor,
-                 allowed_node_types: set[str], sealed_markers: set[str]):
+                 allowed_node_types: set[str], sealed_markers: set[str],
+                 screen_count: int = SCREEN_COUNT, full_dev_count: int | None = None,
+                 validation_count: int | None = None):
         self.suite = suite
         self.archive = archive
         self.governor = governor
         self.executor = executor
         self.allowed_node_types = allowed_node_types
         self.sealed_markers = sealed_markers
+        self.screen_count = screen_count
+        self.full_dev_count = full_dev_count
+        self.validation_count = validation_count
 
     def validate(self, candidate: Candidate) -> StaticValidation:
         result = static_validate(
@@ -126,7 +131,12 @@ class CascadeEvaluator:
         for task in tasks:
             for seed in seeds:
                 budget_id = candidate.candidate_id if budget_phase == "dev" else f"{candidate.candidate_id}:{budget_phase}"
+                # Reserve before the external executor call: no over-cap call can escape the ledger.
+                self.governor.reserve_run(budget_id, Usage(task_runs=1, model_calls=1))
                 run = self.executor(candidate, task, seed, task.build_input(seed))
+                if run.usage.model_calls == 0:
+                    run = TaskRun(run.output, Usage(**(run.usage.__dict__ | {"model_calls": 1})),
+                                  run.policy_violations, run.replay_consistent, run.journal_ref)
                 over = self._over_run_budget(run.usage)
                 self.governor.hard_gate(
                     policy_violations=len(run.policy_violations), over_run_budget=over,
@@ -160,7 +170,7 @@ class CascadeEvaluator:
         for candidate in candidates:
             try:
                 self.validate(candidate)
-                screened.append(self._run(candidate, dev[: self.SCREEN_COUNT], [seed_pair[0]]))
+                screened.append(self._run(candidate, dev[: self.screen_count], [seed_pair[0]]))
             except GateRejected as exc:
                 status = "rejected_static" if "static_validation" in str(exc) else "eliminated"
                 self.archive.record_status(self.governor.config.experiment_id, candidate, status)
@@ -168,11 +178,14 @@ class CascadeEvaluator:
         keep = sorted(screened, key=lambda fit: (-fit.success_rate, fit.average_cost,
                                                   fit.average_steps, fit.candidate.candidate_id))
         keep = keep[: (len(keep) + 1) // 2]
-        full = [self._run(item.candidate, dev, list(seed_pair)) for item in keep]
+        full_tasks = dev[:self.full_dev_count] if self.full_dev_count is not None else dev
+        full = [self._run(item.candidate, full_tasks, list(seed_pair)) for item in keep]
         front = pareto_front(full)
+        validation = self.suite.tasks("validation")
+        if self.validation_count is not None:
+            validation = validation[:self.validation_count]
         for item in front:
-            self._run(item.candidate, self.suite.tasks("validation"), list(seed_pair),
-                      budget_phase="validation")
+            self._run(item.candidate, validation, list(seed_pair), budget_phase="validation")
         return full
 
     def evaluate_finalists(self, finalists: Sequence[Candidate], *, seeds: tuple[int, int, int]) -> list[Fitness]:

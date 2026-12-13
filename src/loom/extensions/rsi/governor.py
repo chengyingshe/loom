@@ -19,6 +19,7 @@ class Usage:
     wall_s: float = 0.0
     tool_calls: int = 0
     proposal_calls: int = 0
+    model_calls: int = 0
 
 
 @dataclass
@@ -41,8 +42,11 @@ class Governor:
             raise GateRejected(",".join(reasons))
 
     def reserve_run(self, candidate_id: str, projected: Usage | None = None) -> None:
-        projected = projected or Usage(task_runs=1)
+        projected = projected or Usage(task_runs=1, model_calls=1)
         candidate = self.candidates.setdefault(candidate_id, Usage())
+        if self.experiment.model_calls + projected.model_calls > self.config.model_call_cap:
+            self.stopped_reason = "experiment_model_call_budget"
+            raise GateRejected(self.stopped_reason)
         if candidate.task_runs + projected.task_runs > self.config.candidate_task_run_cap:
             raise GateRejected("candidate_task_run_budget")
         if self.experiment.task_runs + projected.task_runs > self.config.task_run_cap:
@@ -64,19 +68,24 @@ class Governor:
             for key in Usage.__dataclass_fields__:
                 setattr(target, key, getattr(target, key) + getattr(usage, key))
 
-    def reserve_proposal(self, *, projected_tokens: int = 0, projected_cost: float = 0.0) -> None:
+    def reserve_proposal(self, *, projected_tokens: int = 0, projected_cost: float = 0.0,
+                         projected_calls: int = 1) -> None:
         """Gate a proposal before its model client can be called."""
-        if projected_tokens < 0 or projected_cost < 0:
+        if projected_tokens < 0 or projected_cost < 0 or projected_calls < 0:
             raise ValueError("projected proposal usage cannot be negative")
         if self.experiment.cost + projected_cost > self.config.budget_cost_cap:
             self.stopped_reason = "experiment_cost_budget"
             raise GateRejected(self.stopped_reason)
+        if self.experiment.model_calls + projected_calls > self.config.model_call_cap:
+            self.stopped_reason = "experiment_model_call_budget"
+            raise GateRejected(self.stopped_reason)
 
     def record_proposal_cost(self, *, tokens: int, cost: float, calls: int = 1) -> None:
-        self.reserve_proposal(projected_tokens=tokens, projected_cost=cost)
+        self.reserve_proposal(projected_tokens=tokens, projected_cost=cost, projected_calls=calls)
         self.experiment.tokens += tokens
         self.experiment.cost += cost
         self.experiment.proposal_calls += calls
+        self.experiment.model_calls += calls
 
     def record_constitutional_violations(self, count: int = 1) -> None:
         self.constitutional_violations += count
@@ -89,6 +98,8 @@ class Governor:
             self.stopped_reason = "pareto_stagnation"
 
     def should_stop(self, generation: int) -> bool:
+        if self.constitutional_violations >= 3:
+            self.stopped_reason = "constitutional_violations"
         if generation >= self.config.generations:
             self.stopped_reason = self.stopped_reason or "generation_limit"
         if self.experiment.task_runs >= self.config.task_run_cap:

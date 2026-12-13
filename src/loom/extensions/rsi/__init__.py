@@ -13,6 +13,7 @@ from .proposer import (
     propose_random,
     propose_reflective,
 )
+from .real_client import ModelReply, Sub2APIClient
 from .report import ExperimentReport
 
 
@@ -32,6 +33,6 @@ def register(registry: ExtensionRegistry):
 
 __all__ = [
     "Archive", "Candidate", "CascadeEvaluator", "EvolutionExperiment", "ExperimentConfig", "ExperimentReport",
-    "ProposalEngine", "RunBudget", "ScriptedModel", "propose_crossover", "propose_random",
+    "ModelReply", "ProposalEngine", "RunBudget", "ScriptedModel", "Sub2APIClient", "propose_crossover", "propose_random",
     "propose_reflective", "register",
 ]
