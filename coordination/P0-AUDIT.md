@@ -22,18 +22,18 @@
 |---|---|---|---|
 | WF-1 WorkflowSpec IR | 已实现（范围内） | `tests/workflow/test_spec.py` | JSON 模型、spec_version/canonical hash 已覆盖；layout 分离和能力安全边界需后续强化。 |
 | WF-2 十种节点 | 部分 | `tests/workflow/test_runner.py::test_rule_branch_and_gate_are_structured`; `test_loop_budget_declared_and_subworkflow_frame` | 节点类型和基础执行器存在；各节点 config schema/确定性声明不完整。 |
-| WF-3 状态模型 | 部分 | `tests/workflow/test_runner.py::test_loop_budget_declared_and_subworkflow_frame` | typed state、声明式 writes 拒绝、reducers、ValueRef 五种引用解析已补；artifact 解析与严格 frame 隔离仍待补强。 |
+| WF-3 状态模型 | 已实现（范围内） | `tests/workflow/test_p0_wf6_wf3.py::test_reducers_and_write_declaration_are_enforced`; `test_artifact_reference_is_opaque_and_path_refs_resolve`; `test_subworkflow_frame_does_not_write_parent_undeclared_key` | typed state、声明式 writes、reducers、ValueRef 与 artifact 不透明引用、subworkflow frame 隔离均有契约证据。 |
 | WF-4 条件表达式 | 已实现（范围内） | `tests/workflow/test_expr.py`; `tests/workflow/test_runner.py::test_rule_branch_and_gate_are_structured` | 受限表达式编译/执行已覆盖；更完整类型检查需后续补强。 |
-| WF-5 执行语义 | 部分 | `tests/workflow/test_runner.py::test_join_modes`; `test_loop_budget_declared_and_subworkflow_frame` | 就绪队列、join、loop max_rounds 基础存在；skip 传播、gate 回跳计数、取消/超时和完整 OR/parallel 语义未完整实现。 |
-| WF-6 静态校验 | 部分 | `tests/workflow/test_spec.py` | `spec.validate()`、节点 id/终点/可达性与既有检查已补；17 条逐条非法 spec 契约测试及完整数据流/环/预算检查仍待补。 |
-| WF-7 Checkpoint 与恢复 | 部分 | `tests/workflow/test_runner.py::test_checkpoint_crash_resume_does_not_repeat_completed_node`; `test_human_pause_resumes_across_runner_instances`; `test_file_checkpoint_round_trip` | 节点 checkpoint/human 恢复与 canonical hash 变更拒绝已补；暂停签名 token 和写工具崩溃矩阵仍待补。 |
-| WF-8 预算贯穿 | 部分 | `tests/workflow/test_runner.py::test_budget_excess_is_structured_stop` | 节点步数预算和结构化停止存在；全局预留/向下划拨/usage 向上汇总/续跑结算未完整实现。 |
+| WF-5 执行语义 | 部分 | `tests/workflow/test_runner.py::test_join_modes`; `test_loop_budget_declared_and_subworkflow_frame`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_budget_reservation_and_settlement_are_global` | 就绪队列、join、loop max_rounds 与预算预留/结算有证据；skip 传播、gate 回跳计数、取消/超时仍未完整实现。 |
+| WF-6 静态校验 | 已实现（范围内） | `tests/workflow/test_p0_wf6_wf3.py::test_static_contracts_are_machine_readable` | 结构、可达性、环、边形态、state/ValueRef/artifact、表达式、注册表、预算终止相关检查均有稳定 error code 契约；完整类型相容性仍需后续强化。 |
+| WF-7 Checkpoint 与恢复 | 部分 | `tests/workflow/test_runner.py::test_checkpoint_crash_resume_does_not_repeat_completed_node`; `test_human_pause_resumes_across_runner_instances`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_pause_token_rejects_tampering` | 节点 checkpoint/human 恢复、canonical hash 变更拒绝与 HMAC 暂停 token 篡改拒绝有证据；写工具崩溃矩阵仍待补。 |
+| WF-8 预算贯穿 | 部分 | `tests/workflow/test_runner.py::test_budget_excess_is_structured_stop`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_budget_reservation_and_settlement_are_global` | 节点步数预算、结构化停止与全局预留/结算有证据；向下划拨、usage 向上汇总和续跑结算仍未完整实现。 |
 | WF-9 Builder API | 部分 | `tests/workflow/test_spec.py`; `tests/workflow/test_runner.py::test_registered_llm_agent_and_skill_execute` | Builder、代码导出和 canonical hash 基础存在；完整 IR↔Builder 往返无损及所有节点声明覆盖不足。 |
 
 ## P0 出口核对
 
 - Example 1–3：2026-12-13 第三轮协调者独立真实运行均 exit 0（Example3 json_matches_fixture: True）；
-- pytest：2026-12-13 第三轮合并后主仓 `uv run --extra dev pytest -q` 78 passed；
+- pytest：本轮真实运行 `uv run --extra dev pytest -q` 94 passed（1 warning）；
 - core <3000 行/单依赖：未在本审计中重新量化；
 - 崩溃注入写副作用零重复：workflow 节点 checkpoint 有测试，core tool intent/outcome 尚不足；
 - 未审批写执行为 0：已有审批测试，但尚未覆盖并行混合调用和跨进程恢复；
