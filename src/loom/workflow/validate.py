@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from .expr import compile_expr
 from .registry import Registry
+from .nodes import (RuleConfig, SkillConfig, LLMConfig, AgentConfig, GateConfig,
+                    HumanConfig, ParallelConfig, LoopConfig, SubworkflowConfig)
 
 
 @dataclass
@@ -49,6 +51,7 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
             if value is not None and value <= 0: error("budget_bound", f"budget {field_name} must be positive", f"budget.{field_name}")
     for node in spec.nodes:
         if node.type not in known_types: error("node_type", f"unknown node type: {node.type}", f"nodes.{node.id}.type")
+        if not isinstance(node.deterministic, bool): error("deterministic", f"deterministic must be boolean: {node.id}", f"nodes.{node.id}.deterministic")
         if node.timeout_s is not None and node.timeout_s <= 0: error("timeout", f"timeout must be positive: {node.id}", f"nodes.{node.id}.timeout_s")
         if node.budget is not None and node.budget.max_steps is not None and node.budget.max_steps < 1:
             error("budget_bound", f"node budget must be positive: {node.id}", f"nodes.{node.id}.budget")
@@ -99,16 +102,27 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
         if not state_field.type: error("state_schema", f"state field has no type: {name}", f"state.{name}")
     for name in spec.outputs:
         if name not in state_names: error("output_state", f"output is not a state field: {name}", f"outputs.{name}")
+    config_models = {"rule": RuleConfig, "skill": SkillConfig, "llm": LLMConfig,
+                     "agent": AgentConfig, "gate": GateConfig, "human": HumanConfig,
+                     "parallel": ParallelConfig, "loop": LoopConfig,
+                     "subworkflow": SubworkflowConfig}
     for node in nodes.values():
         for key, ref in node.inputs.items(): inspect_ref(ref, f"nodes.{node.id}.inputs.{key}")
-        for fname in node.reads + node.writes:
-            if fname not in state_names: error("state_field", f"unknown state field: {fname}", f"nodes.{node.id}")
+        if node.type in config_models and node.config is not None:
+            try:
+                config_models[node.type].model_validate(node.config)
+            except Exception as exc:
+                # Invalid config is reported here so callers can inspect all issues,
+                # while construction remains usable for static-contract tests.
+                error("node_config", f"invalid {node.type} config: {exc}", f"nodes.{node.id}.config")
+        for field in node.reads + node.writes:
+            if field not in state_names: error("state_field", f"unknown state field: {field}", f"nodes.{node.id}")
         if node.when:
             try: compile_expr(node.when)
             except ValueError as exc: error("expression", str(exc), f"nodes.{node.id}.when")
         if node.type == "agent" and node.budget is None: error("agent_budget", f"agent requires budget: {node.id}")
         config = node.config if isinstance(node.config, dict) else None
-        if node.type == "rule" and config and registry.get(config.get("fn", ""), "rule") is None: error("registry", f"unregistered rule: {config.get('fn')}")
+        if node.type == "rule" and config and config.get("fn") and registry.get(config.get("fn", ""), "rule") is None: error("registry", f"unregistered rule: {config.get('fn')}")
         if node.type == "skill" and config:
             cap = registry.get(config.get("tool", ""), "tool")
             if cap is None: error("registry", f"unregistered tool: {config.get('tool')}")
@@ -117,8 +131,8 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
             ref = config.get("preset") or config.get("agent_ref")
             if ref and registry.get(ref, "agent") is None: error("registry", f"unregistered agent: {ref}")
         if config is not None and node.type == "human" and config.get("expires_s") is None: warning("human_wait", f"human node may wait forever: {node.id}")
-        if config is not None and node.type == "loop" and (not isinstance(config.get("max_rounds"), int) or config.get("max_rounds", 0) < 1): error("finite_loop", f"loop must have positive max_rounds: {node.id}")
-        if config is not None and node.type == "gate" and config.get("max_retries") is not None and config.get("max_retries", 0) < 0: error("finite_gate", f"gate max_retries must be non-negative: {node.id}")
+        if config is not None and node.type == "loop" and (not isinstance(config.get("max_rounds", 1), int) or config.get("max_rounds", 1) < 1): error("finite_loop", f"loop must have positive max_rounds: {node.id}")
+        if config is not None and node.type == "gate" and config.get("max_retries", 0) < 0: error("finite_gate", f"gate max_retries must be non-negative: {node.id}")
         if node.retry and node.retry.max_attempts < 1: error("finite_retry", f"retry max_attempts must be positive: {node.id}")
     for edge in spec.edges:
         if edge.when:

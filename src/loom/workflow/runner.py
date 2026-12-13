@@ -76,10 +76,16 @@ class Runner:
                         operation = self._execute(node, state, inputs or {}, fn, outcomes)
                         value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
                     except TimeoutError:
+                        ledger.release({"steps": 1}, node.id)
+                        journal.append("node_timeout", node_id=node.id)
                         value = {"error": {"code": "timeout", "node_id": node.id}, "terminal": True}
                     except asyncio.CancelledError:
+                        ledger.release({"steps": 1}, node.id)
                         journal.append("node_cancelled", node_id=node.id)
                         return self._result("cancelled", state, run_id, journal, "cancelled", outcomes)
+                    except Exception:
+                        ledger.release({"steps": 1}, node.id)
+                        raise
                     if value.get("human_pending") and not (inputs or {}).get("human_response"):
                         journal.append("human_pending", activation_id=node.id, prompt=value.get("prompt", ""))
                         cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
@@ -109,7 +115,7 @@ class Runner:
         if not edges: return True
         active = [e for e in edges if e.source in done and (not e.when or self._condition(e.when, state, inputs, node))]
         # A parallel join uses its declared policy rather than ordinary OR edges.
-        if node.type == "parallel" and node.config and node.config.get("_join"):
+        if node.type == "parallel" and node.config and (node.config.get("_join") or node.config.get("join")):
             mode = node.config.get("join", "all")
             if mode == "all": return len(active) == len(edges)
             if mode == "any": return bool(active)
@@ -168,7 +174,10 @@ class Runner:
         if node.type == "gate":
             checks = config.get("checks", [])
             passed = all(self._condition(c.get("expr", c) if isinstance(c, dict) else c, state, inputs, node) for c in checks)
-            return {"passed": passed, "blocked": not passed}  # structured, never a bare exception
+            if not passed and config.get("on_fail") == "fallback":
+                fallback = config.get("fallback")
+                return {"passed": False, "blocked": True, "fallback": fallback, "used_fallback": True}
+            return {"passed": passed, "blocked": not passed, "used_fallback": False}
         if node.type == "loop":
             limit = int(config.get("max_rounds", config.get("max_iterations", 1)))
             body = config.get("body")
