@@ -20,6 +20,8 @@ from .expr import compile_expr
 from .journal import Journal
 from .state import build_state
 from .registry import Registry
+from .values import resolve_ref
+import asyncio
 
 @dataclass
 class WorkflowResult:
@@ -44,6 +46,8 @@ class Runner:
     async def run(self, inputs=None, run_id="run", *, executor=None):
         cp = checkpoint_store(self.store)
         snap = cp.load(run_id) or {}
+        if snap.get("canonical_hash") and snap["canonical_hash"] != spec_hash(self.spec):
+            return self._result("failed", build_state(self.spec, inputs or {}), run_id, Journal(list(snap.get("events", []))), "spec changed; checkpoint rejected", dict(snap.get("outcomes", {})))
         state = build_state(self.spec, {**(inputs or {}), **snap.get("state", {})})
         done = set(snap.get("done", []))
         outcomes = dict(snap.get("outcomes", {}))
@@ -64,26 +68,28 @@ class Runner:
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
                     ledger.reserve({"steps": 1}, node.id)
-                    value = await self._execute(node, state, inputs or {}, fn)
+                    value = await self._execute(node, state, inputs or {}, fn, outcomes)
                     if value.get("human_pending") and not (inputs or {}).get("human_response"):
                         journal.append("human_pending", activation_id=node.id, prompt=value.get("prompt", ""))
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot()})
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
                         return self._result("paused", state, run_id, journal, "human input required", outcomes)
                     if isinstance(value, dict) and value.get("terminal"):
                         journal.outcome(node.id, value)
                         outcomes[node.id] = value
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot()})
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
                     writes, output = self._normalise(value)
                     if value.get("human_pending"):
                         writes = (inputs or {}).get("human_response", {})
                         output = {"accepted": True}
-                    if writes: journal.pending(node.id, writes); state.apply(writes)
+                    if writes:
+                        journal.pending(node.id, writes)
+                        state.apply(writes, allowed=set(node.writes) if node.writes else None)
                     journal.outcome(node.id, output)
                     outcomes[node.id] = output
                     ledger.settle({"steps": 1}, node.id)
                 done.add(node.id)
-                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot()})
+                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
         except BudgetExceeded as exc:
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)
         return self._result("completed", state, run_id, journal, None, outcomes)
@@ -99,8 +105,11 @@ class Runner:
             return len(active) >= int(node.config.get("quorum", 1))
         return bool(active)
 
-    async def _execute(self, node, state, inputs, executor):
+    async def _execute(self, node, state, inputs, executor, outcomes=None):
         config = node.config if isinstance(node.config, dict) else {}
+        mapped = {key: resolve_ref(ref, state=state.snapshot(), inputs=inputs, outputs=outcomes or {}) for key, ref in node.inputs.items()}
+        if mapped:
+            config = {**config, **mapped}
         if executor:
             try:
                 value = executor(node, state.snapshot(), inputs)

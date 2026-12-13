@@ -39,7 +39,11 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
         for e in spec.edges:
             if e.source in reachable and e.target in nodes and e.target not in reachable:
                 reachable.add(e.target); changed = True
+    if nodes and not any(n.id not in {e.source for e in spec.edges} for n in nodes.values()):
+        error("no_terminal", "workflow has no terminal node", "nodes")
     for node in nodes.values():
+        import re
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}", node.id): error("node_id", f"invalid node id: {node.id}", f"nodes.{node.id}")
         if node.id not in reachable: error("unreachable", f"node is unreachable: {node.id}", f"nodes.{node.id}")
         if node.when:
             try: compile_expr(node.when)

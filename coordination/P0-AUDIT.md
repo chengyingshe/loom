@@ -22,11 +22,11 @@
 |---|---|---|---|
 | WF-1 WorkflowSpec IR | 已实现（范围内） | `tests/workflow/test_spec.py` | JSON 模型、spec_version/canonical hash 已覆盖；layout 分离和能力安全边界需后续强化。 |
 | WF-2 十种节点 | 部分 | `tests/workflow/test_runner.py::test_rule_branch_and_gate_are_structured`; `test_loop_budget_declared_and_subworkflow_frame` | 节点类型和基础执行器存在；各节点 config schema/确定性声明不完整。 |
-| WF-3 状态模型 | 部分 | `tests/workflow/test_runner.py::test_loop_budget_declared_and_subworkflow_frame` | typed state、基础写入和 subworkflow 存在；声明式读写、reducer、ValueRef、artifact、严格 frame 隔离未完整实现。 |
+| WF-3 状态模型 | 部分 | `tests/workflow/test_runner.py::test_loop_budget_declared_and_subworkflow_frame` | typed state、声明式 writes 拒绝、reducers、ValueRef 五种引用解析已补；artifact 解析与严格 frame 隔离仍待补强。 |
 | WF-4 条件表达式 | 已实现（范围内） | `tests/workflow/test_expr.py`; `tests/workflow/test_runner.py::test_rule_branch_and_gate_are_structured` | 受限表达式编译/执行已覆盖；更完整类型检查需后续补强。 |
 | WF-5 执行语义 | 部分 | `tests/workflow/test_runner.py::test_join_modes`; `test_loop_budget_declared_and_subworkflow_frame` | 就绪队列、join、loop max_rounds 基础存在；skip 传播、gate 回跳计数、取消/超时和完整 OR/parallel 语义未完整实现。 |
-| WF-6 静态校验 | 部分 | `tests/workflow/test_spec.py` | 基础结构、可达性、表达式、注册表、state/output 检查存在；PRD 要求的 17 条校验没有独立、完整、可计数的覆盖。 |
-| WF-7 Checkpoint 与恢复 | 部分 | `tests/workflow/test_runner.py::test_checkpoint_crash_resume_does_not_repeat_completed_node`; `test_human_pause_resumes_across_runner_instances`; `test_file_checkpoint_round_trip` | 节点 checkpoint/human 恢复存在；spec 变更拒绝、暂停 token 签名和写工具崩溃矩阵未完整实现。 |
+| WF-6 静态校验 | 部分 | `tests/workflow/test_spec.py` | `spec.validate()`、节点 id/终点/可达性与既有检查已补；17 条逐条非法 spec 契约测试及完整数据流/环/预算检查仍待补。 |
+| WF-7 Checkpoint 与恢复 | 部分 | `tests/workflow/test_runner.py::test_checkpoint_crash_resume_does_not_repeat_completed_node`; `test_human_pause_resumes_across_runner_instances`; `test_file_checkpoint_round_trip` | 节点 checkpoint/human 恢复与 canonical hash 变更拒绝已补；暂停签名 token 和写工具崩溃矩阵仍待补。 |
 | WF-8 预算贯穿 | 部分 | `tests/workflow/test_runner.py::test_budget_excess_is_structured_stop` | 节点步数预算和结构化停止存在；全局预留/向下划拨/usage 向上汇总/续跑结算未完整实现。 |
 | WF-9 Builder API | 部分 | `tests/workflow/test_spec.py`; `tests/workflow/test_runner.py::test_registered_llm_agent_and_skill_execute` | Builder、代码导出和 canonical hash 基础存在；完整 IR↔Builder 往返无损及所有节点声明覆盖不足。 |
 
