@@ -1,0 +1,28 @@
+"""Governed scaffold evolution extension (disabled unless explicitly invoked)."""
+from loom.extensions.registry import Extension, ExtensionRegistry, TrustLevel
+
+from .archive import Archive
+from .config import ExperimentConfig, RunBudget
+from .experiment import EvolutionExperiment
+from .genotype import Candidate
+from .report import ExperimentReport
+
+
+def register(registry: ExtensionRegistry):
+    """Entry-point hook. Catalog trust and human approval are non-negotiable."""
+    extension = Extension(
+        name="rsi", kind="experiment", value=EvolutionExperiment,
+        description="Governed WorkflowSpec scaffold evolution experiment",
+        trust=TrustLevel.CATALOG,
+        scope=("workflow.evaluate", "archive.write"),
+        permissions=("workflow.read", "archive.write"),
+        requires_approval=True,
+        source="loom.extensions.rsi",
+    )
+    return registry.register(extension)
+
+
+__all__ = [
+    "Archive", "Candidate", "EvolutionExperiment", "ExperimentConfig", "ExperimentReport",
+    "RunBudget", "register",
+]
