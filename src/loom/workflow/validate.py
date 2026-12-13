@@ -37,7 +37,19 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
     def warning(code, message, path=""): result.issues.append(ValidationIssue("warning", code, message, path))
 
     # 1--4: topology and graph shape.
+    if spec.spec_version < 1: error("spec_version", "spec_version must be positive", "spec_version")
+    if not spec.name: error("spec_name", "workflow name must be non-empty", "name")
     if spec.entry not in nodes: error("entry_missing", f"entry node does not exist: {spec.entry}", "entry")
+    known_types = {"rule", "skill", "llm", "agent", "gate", "human", "branch", "parallel", "loop", "subworkflow"}
+    if spec.budget is not None:
+        for field_name in ("max_steps", "max_tokens", "max_cost_usd", "max_wall_s"):
+            value = getattr(spec.budget, field_name)
+            if value is not None and value <= 0: error("budget_bound", f"budget {field_name} must be positive", f"budget.{field_name}")
+    for node in spec.nodes:
+        if node.type not in known_types: error("node_type", f"unknown node type: {node.type}", f"nodes.{node.id}.type")
+        if node.timeout_s is not None and node.timeout_s <= 0: error("timeout", f"timeout must be positive: {node.id}", f"nodes.{node.id}.timeout_s")
+        if node.budget is not None and node.budget.max_steps is not None and node.budget.max_steps < 1:
+            error("budget_bound", f"node budget must be positive: {node.id}", f"nodes.{node.id}.budget")
     for edge in spec.edges:
         if edge.source not in nodes: error("edge_source", f"unknown edge source: {edge.source}", "edges")
         if edge.target not in nodes: error("edge_target", f"unknown edge target: {edge.target}", "edges")

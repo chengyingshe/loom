@@ -51,6 +51,7 @@ class Runner:
         state = build_state(self.spec, {**(inputs or {}), **snap.get("state", {})})
         done = set(snap.get("done", []))
         outcomes = dict(snap.get("outcomes", {}))
+        retry_counts = dict(snap.get("retry_counts", {}))
         journal = Journal(list(snap.get("events", [])))
         ledger = BudgetLedger.restore(snap["budget"]) if snap.get("budget") else BudgetLedger(self.spec.budget)
         nodes = {n.id: n for n in self.spec.nodes}
@@ -68,7 +69,14 @@ class Runner:
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
                     ledger.reserve({"steps": 1}, node.id)
-                    value = await self._execute(node, state, inputs or {}, fn, outcomes)
+                    try:
+                        operation = self._execute(node, state, inputs or {}, fn, outcomes)
+                        value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
+                    except asyncio.TimeoutError:
+                        value = {"error": {"code": "timeout", "node_id": node.id}, "terminal": True}
+                    except asyncio.CancelledError:
+                        journal.append("node_cancelled", node_id=node.id)
+                        return self._result("cancelled", state, run_id, journal, "cancelled", outcomes)
                     if value.get("human_pending") and not (inputs or {}).get("human_response"):
                         journal.append("human_pending", activation_id=node.id, prompt=value.get("prompt", ""))
                         cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
