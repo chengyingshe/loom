@@ -63,6 +63,10 @@ class WorkflowSpec(BaseModel):
             if node.id == node_id: return node
         raise KeyError(node_id)
 
+    def validate(self, registry=None):
+        from .validate import validate
+        return validate(self, registry)
+
     def to_source(self) -> str:
         """Return readable, executable Python which reconstructs this spec."""
         import pprint

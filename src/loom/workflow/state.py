@@ -17,8 +17,10 @@ class StateStore:
         self._reducers = reducers or {}
     def snapshot(self) -> dict[str, Any]: return deepcopy(self._values)
     def get(self, key: str, default: Any = None) -> Any: return self._values.get(key, default)
-    def apply(self, writes: dict[str, Any]) -> dict[str, Any]:
+    def apply(self, writes: dict[str, Any], *, allowed: set[str] | None = None) -> dict[str, Any]:
         for key, value in writes.items():
+            if allowed is not None and key not in allowed:
+                raise ValueError(f"undeclared state write: {key}")
             reducer = REDUCERS.get(self._reducers.get(key, "replace"))
             if reducer is None: raise ValueError(f"unknown reducer: {self._reducers[key]}")
             self._values[key] = reducer(self._values.get(key), value)
