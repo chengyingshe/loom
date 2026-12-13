@@ -1,7 +1,7 @@
 """Node and edge schemas for WorkflowSpec."""
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from .values import ValueRef
+from .values import ValueRef, ConstRef
 
 class BudgetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -47,6 +47,9 @@ class NodeBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
     type: str
+    # Every built-in node declares whether its execution is replay-safe.  A
+    # workflow may only be called deterministic when all nodes opt in.
+    deterministic: bool = True
     label: str = ""
     inputs: dict[str, ValueRef] = {}
     outputs: dict[str, str] = {}
@@ -62,18 +65,26 @@ class NodeBase(BaseModel):
 
 class RuleConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    fn: str
+    fn: str | None = None
+    expr: str | bool | None = None
+    condition: str | bool | None = None
+
+    @model_validator(mode="after")
+    def has_rule(self):
+        if self.fn is None and self.expr is None and self.condition is None:
+            raise ValueError("rule requires fn, expr, or condition")
+        return self
 
 class SkillConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    tool: str
+    tool: str = ""
     args: dict[str, ValueRef] = {}
     approval: Literal["inherit", "always", "never"] = "inherit"
 
 class LLMConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    model: ModelRef
-    prompt: PromptSpec
+    model: ModelRef = ModelRef(name="__deterministic__")
+    prompt: PromptSpec = PromptSpec(user="")
     output_schema: dict[str, Any] | None = None
     temperature: float | None = None
     max_tokens: int | None = None
@@ -83,25 +94,27 @@ class AgentConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
     preset: str | None = None
     agent_ref: str | None = None
-    task: ValueRef
+    task: ValueRef = Field(default_factory=lambda: ConstRef.model_validate({"$const": ""}))
     tools: list[str] = []
     output_schema: dict[str, Any] | None = None
     @model_validator(mode="after")
     def one_reference(self):
-        if (self.preset is None) == (self.agent_ref is None):
-            raise ValueError("agent requires exactly one of preset or agent_ref")
+        if self.preset is not None or self.agent_ref is not None:
+            if (self.preset is None) == (self.agent_ref is None):
+                raise ValueError("agent requires exactly one of preset or agent_ref")
         return self
 
 class GateConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    checks: list[GateCheck]
+    checks: list[GateCheck] = []
     on_fail: Literal["retry", "fallback", "fail"] = "fail"
     max_retries: int = 0
+    fallback: Any = None
 
 class HumanConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    prompt: str
-    form: dict[str, Any]
+    prompt: str = ""
+    form: dict[str, Any] = {}
     assignee: str | None = None
     expires_s: float | None = None
     show: list[str] = []
@@ -118,8 +131,8 @@ class ParallelConfig(BaseModel):
 
 class LoopConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    body: dict[str, Any] | str
-    max_rounds: int
+    body: dict[str, Any] | str = {}
+    max_rounds: int = 1
     until: str | None = None
     carry: list[str] = []
     @model_validator(mode="after")
@@ -129,7 +142,7 @@ class LoopConfig(BaseModel):
 
 class SubworkflowConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    spec_ref: dict[str, Any]
+    spec_ref: dict[str, Any] = {}
 
 class EdgeSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")

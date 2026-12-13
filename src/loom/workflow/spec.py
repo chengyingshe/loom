@@ -58,6 +58,10 @@ class WorkflowSpec(BaseModel):
         if len(ids) != len(set(ids)): raise ValueError("node ids must be unique")
         return value
 
+    @property
+    def deterministic(self) -> bool:
+        return all(node.deterministic for node in self.nodes)
+
     def node(self, node_id: str) -> NodeBase:
         for node in self.nodes:
             if node.id == node_id: return node

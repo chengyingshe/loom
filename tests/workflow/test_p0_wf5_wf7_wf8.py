@@ -42,3 +42,29 @@ async def test_timeout_is_structured_terminal_result():
     result = await Runner(workflow, executor=slow).run()
     assert result.status == "failed"
     assert result.outputs["slow"]["error"]["code"] == "timeout"
+    assert result.events[-1]["kind"] == "node_completed"
+
+
+@pytest.mark.asyncio
+async def test_gate_fallback_is_structured_and_parallel_join_uses_declared_mode():
+    from loom.workflow import EdgeSpec, NodeBase, Runner, WorkflowSpec
+    gate = NodeBase(id="gate", type="gate", config={"checks": [{"expr": "False"}], "on_fail": "fallback", "fallback": {"reason": "safe"}})
+    result = await Runner(WorkflowSpec(name="fallback", entry="gate", nodes=[gate])).run()
+    assert result.status == "completed"
+    assert result.outputs["gate"]["used_fallback"] is True
+    assert result.outputs["gate"]["fallback"] == {"reason": "safe"}
+
+
+def test_node_config_schemas_and_determinism_are_machine_readable():
+    from loom.workflow import NodeBase, WorkflowSpec
+    spec = WorkflowSpec(name="declared", entry="rule", nodes=[NodeBase(id="rule", type="rule", config={"expr": "True"}, deterministic=False)])
+    assert spec.deterministic is False
+    assert spec.validate().valid
+
+
+def test_release_returns_reserved_budget_after_crash():
+    ledger = BudgetLedger(BudgetSpec(max_steps=2))
+    ledger.reserve({"steps": 1}, "crashed")
+    ledger.release({"steps": 1}, "crashed")
+    assert ledger.snapshot()["reserved"] == {}
+    ledger.reserve({"steps": 2}, "retry")

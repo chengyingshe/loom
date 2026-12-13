@@ -31,6 +31,15 @@ class BudgetLedger:
             self.reserved[name] = max(0, self.reserved.get(name, 0) - value)
             self.used[name] = self.used.get(name, 0) + value
 
+    def release(self, amount: dict[str, float | int], key: str = "") -> None:
+        """Return an in-flight reservation after a crash/cancellation."""
+        for name, value in amount.items():
+            remaining = max(0, self.reserved.get(name, 0) - value)
+            if remaining:
+                self.reserved[name] = remaining
+            else:
+                self.reserved.pop(name, None)
+
     def allocate(self, amount: dict[str, float | int], key: str = "") -> "BudgetLedger":
         """Reserve a child envelope from this ledger and return an isolated child."""
         self.reserve(amount, key)
