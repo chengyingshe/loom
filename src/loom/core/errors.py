@@ -15,6 +15,13 @@ class BudgetExceeded(LoomError):
         super().__init__(stop_reason.message or stop_reason.code)
         self.stop_reason = stop_reason
 
+class ToolFailed(LoomError):
+    """A tool reached a terminal execution failure (never silently retried)."""
+    def __init__(self, tool_name: str, message: str):
+        super().__init__(f"{tool_name}: {message}")
+        self.tool_name, self.message = tool_name, message
+
+
 class Deferred(LoomError):
     """Execution is paused pending an external approval decision."""
     def __init__(self, request_id: str, action: object):
