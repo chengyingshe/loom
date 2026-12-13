@@ -1,5 +1,5 @@
 import pytest
-from loom.workflow import (WorkflowSpec, NodeBase, EdgeSpec, StateField, FieldSpec,
+from loom.workflow import (WorkflowSpec, NodeBase, EdgeSpec, StateField, FieldSpec, BudgetSpec,
                            Runner, ArtifactRef, resolve_ref)
 
 
@@ -19,6 +19,12 @@ def mk(nodes, edges=(), state=None, **kw):
     (lambda: mk([NodeBase(id="a", type="loop", config={"max_rounds": 0})]), "finite_loop"),
     (lambda: mk([NodeBase(id="a", type="gate", config={"max_retries": -1})]), "finite_gate"),
     (lambda: mk([NodeBase(id="a", type="human", config={})]), "human_wait"),
+    (lambda: mk([NodeBase(id="a", type="mystery")]), "node_type"),
+    (lambda: mk([NodeBase(id="a", type="rule", timeout_s=0)]), "timeout"),
+    (lambda: mk([NodeBase(id="a", type="rule", budget=BudgetSpec(max_steps=0))]), "budget_bound"),
+    (lambda: mk([NodeBase(id="a", type="rule")], budget=BudgetSpec(max_steps=0)), "budget_bound"),
+    (lambda: mk([NodeBase(id="a", type="rule")], entry=""), "entry_missing"),
+    (lambda: mk([NodeBase(id="a", type="rule")], state={"x": StateField(type="int")}, outputs={"missing": FieldSpec(type="int")}), "output_state"),
 ])
 def test_static_contracts_are_machine_readable(factory, code):
     result = factory().validate()
