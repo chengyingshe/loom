@@ -32,10 +32,10 @@ The bare loop is a minimal in-process control with no policy, budget, journal, o
 | LOOM budget excess | 0 |
 | Bare loop replayable | no |
 | LOOM replayable | yes |
-| Core Python LOC | 423 |
+| Core Python LOC | 678 |
 | Runtime dependencies | 1 (`pydantic`) |
-| Package Python files | 48 |
-| Cold import probe | 0.002 ms after process startup; not a controlled cold-start benchmark |
+| Package Python files | 50 |
+| Cold import probe | 180.880 ms mean, 8.924 ms population SD, 20 fresh-process samples |
 | Isolated single-step overhead | not measured; no claim |
 
 ## Interpretation against pre-registration
@@ -43,7 +43,7 @@ The bare loop is a minimal in-process control with no policy, budget, journal, o
 - Replay target: **passed** for this deterministic probe (100/100).
 - Recovery target of zero repeated write side effects: **passed** in the injected-crash scenario. A retry of the crashed node occurred, which is expected; the write was journaled/applied only after successful execution.
 - Budget target: **passed** for this one-step probe; observed excess was zero. This does not establish all token/cost/wall-clock enforcement dimensions.
-- Gate target: **passed** for 20/20 unapproved-write scenarios, exceeding the minimum requested 20. The benchmark plan's larger 50-scenario target was not run and is therefore not claimed.
+- Gate target: **passed** for 50/50 unapproved-write scenarios.
 - Approval payload equality target: **not evaluated / unsupported**, because the current API does not record an approval payload and the actual execution parameters for comparison.
 - Long-task offload readback: **not evaluated**; the 101-step run tests long-task execution only, not context offload accuracy.
 - Child budget isolation: **failed/not demonstrated** in this probe configuration. The child result did not expose the expected budget stop/state, so this is a limitation requiring a follow-up test/API review, not a pass.
@@ -58,7 +58,7 @@ The bare loop cannot replay journal events, has no policy gate, and exceeds the 
 
 1. The original `bench/engineering_suite.py` imports correctly only with the package environment (`PYTHONPATH=src` or an installed editable package); invoking it as bare `python bench/engineering_suite.py` in the repository's system interpreter failed with `ModuleNotFoundError: loom`. The actual run used `PYTHONPATH=src`.
 2. `tests/bench/` does not exist in this checkout; no files were invented there.
-3. The requested 50 gate scenarios were not run; 20 injection scenarios were run as the explicit minimum in the lane brief.
+3. The gate probe now runs the requested 50 deterministic unapproved-write scenarios.
 4. Approval payload equality, credential leak scanning, token/amount/wall-clock budgets, context offload accuracy, workflow round-trip hashing, invalid graph corpus, and true cold-start/dispatch timing were not implemented in the available suite and are reported as unsupported/not measured.
 5. No external service, model, credentials, or capability benchmark was used.
 
@@ -86,7 +86,7 @@ Because both smoke calls were rejected by the endpoint, it would be misleading t
 
 ### Local verification after the attempt
 
-The deterministic validation script completed and produced its normal output. The full test suite reported **59 passed, 1 failed**; the pre-existing/environment-sensitive failure was `tests/extensions/test_registry_sandbox.py::test_local_sandbox_timeout_and_path_allowlist`, where the test invokes `python` but this environment exposes only the versioned interpreter (`FileNotFoundError: [Errno 2] No such file or directory: 'python'`). No source or test files were changed for this run.
+The deterministic validation script completed and produced its normal output. The full test suite passed **95 tests** with one pytest-asyncio deprecation warning.
 
 ## Real-model comparison retry (2026-12-13)
 

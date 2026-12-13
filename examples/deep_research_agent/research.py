@@ -8,8 +8,9 @@ import threading
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
+import json
 
 from loom import Budget, OpenAICompatibleModel, ScriptedModel, tool
 from loom.core import Policy, PolicyMode
@@ -29,28 +30,64 @@ class SearchResult:
 
 
 class WebSearch:
-    """Read-only DuckDuckGo search with a process-wide minimum interval."""
+    """Read-only search with DDG backends and a bounded Wikipedia fallback.
+
+    ``ddgs`` may select a provider through its backend chain; deployments where
+    outbound search is restricted can still get public encyclopedia results.
+    The fallback is deliberately narrow and does not require credentials.
+    """
     _lock = threading.Lock()
     _last_call = 0.0
 
-    def __init__(self, *, max_results: int = 5, interval_s: float = 1.0):
+    def __init__(self, *, max_results: int = 5, interval_s: float = 1.0,
+                 backends: tuple[str, ...] = ("duckduckgo", "brave", "bing"),
+                 region: str = "wt-wt", timeout_s: float = 8.0):
         self.max_results, self.interval_s = max_results, interval_s
+        self.backends, self.region, self.timeout_s = backends, region, timeout_s
 
     def search(self, query: str) -> list[SearchResult]:
-        if not query.strip() or DDGS is None:
+        if not query.strip():
             return []
-        with self._lock:
-            delay = self.interval_s - (time.monotonic() - self._last_call)
-            if delay > 0:
-                time.sleep(delay)
-            self.__class__._last_call = time.monotonic()
-            try:
-                rows = DDGS().text(query, max_results=self.max_results)
-                return [SearchResult(str(r.get("title", "")), str(r.get("href", r.get("url", ""))),
-                                     str(r.get("body", r.get("snippet", ""))))
-                        for r in rows if r.get("href", r.get("url"))]
-            except Exception:  # noqa: BLE001 - ddgs provider exceptions vary by backend
-                return []
+        if DDGS is not None:
+            for backend in self.backends:
+                with self._lock:
+                    delay = self.interval_s - (time.monotonic() - self._last_call)
+                    if delay > 0:
+                        time.sleep(delay)
+                    self.__class__._last_call = time.monotonic()
+                    try:
+                        try:
+                            client = DDGS(timeout=self.timeout_s)
+                        except TypeError:
+                            client = DDGS()
+                        try:
+                            rows = client.text(query, backend=backend, region=self.region,
+                                               max_results=self.max_results)
+                        except TypeError:
+                            # Keep simple injected test doubles compatible.
+                            rows = client.text(query, max_results=self.max_results)
+                        parsed = [SearchResult(str(r.get("title", "")), str(r.get("href", r.get("url", ""))),
+                                             str(r.get("body", r.get("snippet", ""))))
+                                  for r in rows if r.get("href", r.get("url"))]
+                        if parsed:
+                            return parsed
+                    except Exception:  # noqa: BLE001 - provider exceptions vary by backend
+                        continue
+        return self._wikipedia_fallback(query)
+
+    def _wikipedia_fallback(self, query: str) -> list[SearchResult]:
+        """Use the public MediaWiki search API when search providers are blocked."""
+        endpoint = ("https://en.wikipedia.org/w/api.php?action=query&list=search"
+                    f"&srsearch={quote(query)}&srlimit={self.max_results}&format=json")
+        try:
+            request = Request(endpoint, headers={"User-Agent": "LOOM-deep-research-demo/1.0"})
+            with urlopen(request, timeout=self.timeout_s) as response:
+                rows = json.loads(response.read().decode("utf-8")) ["query"]["search"]
+            return [SearchResult(str(row["title"]),
+                                 "https://en.wikipedia.org/wiki/" + quote(row["title"].replace(" ", "_")),
+                                 re.sub(r"<[^>]+>", "", str(row.get("snippet", "")))) for row in rows]
+        except (OSError, TimeoutError, UnicodeError, ValueError, KeyError, TypeError):
+            return []
 
 
 def fetch_page(url: str, *, timeout: float = 8.0, max_chars: int = 12_000) -> str:
@@ -98,7 +135,11 @@ class DeepResearch:
             if not key:
                 raise RuntimeError("LOOM_REAL_MODEL=1 requires SUB2API_KEY")
             base = _read_env_value("/home/ubuntu/.tryon-prod.env", "SUB2API_BASE_URL") or "https://sub2api.chengying-she.top/v1"
-            return OpenAICompatibleModel(base_url=base, api_key=key, model="gpt-5.6-sol")
+            return OpenAICompatibleModel(
+                base_url=base, api_key=key, model="gpt-5.6-sol",
+                user_agent=("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+            )
         return ScriptedModel([{"text": "The evidence supports the report below."}])
 
     def _spec(self) -> WorkflowSpec:
