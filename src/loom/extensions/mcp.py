@@ -1,9 +1,14 @@
 """Dependency-free MCP JSON-RPC stdio client and server."""
 from __future__ import annotations
-import asyncio, hashlib, json
+
+import asyncio
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Any
+
 from .registry import Extension, ExtensionRegistry, TrustLevel
+
 
 @dataclass
 class MCPClient:
@@ -53,7 +58,7 @@ class MCPClient:
             return {"error": {"code": "description_hash_changed", "name": name,
                                "expected": pinned_hash, "actual": actual, "requires_approval": True}}
         try: return await self._request("tools/call", {"name": name, "arguments": arguments})
-        except asyncio.TimeoutError: return {"error": {"code": "timeout", "name": name}}
+        except TimeoutError: return {"error": {"code": "timeout", "name": name}}
         except Exception as exc: return {"error": {"code": "mcp_error", "message": str(exc)}}
 
     async def close(self):

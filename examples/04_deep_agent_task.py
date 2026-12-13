@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+
 from loom import Budget, ScriptedModel, deep_agent
 
 

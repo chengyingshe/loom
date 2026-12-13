@@ -1,9 +1,12 @@
 """Extension discovery and three-level trust enforcement."""
 from __future__ import annotations
+
+import hashlib
+import importlib.metadata
 from dataclasses import dataclass, field
 from enum import StrEnum
-import hashlib, importlib.metadata, json
-from typing import Any, Callable
+from typing import Any
+
 
 class TrustLevel(StrEnum):
     BUILTIN = "builtin"

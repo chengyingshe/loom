@@ -1,6 +1,8 @@
 """Shared validated core types."""
 from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field
+
 
 class Action(BaseModel):
     model_config = ConfigDict(frozen=True)

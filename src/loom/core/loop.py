@@ -2,15 +2,16 @@
 import asyncio
 from dataclasses import dataclass, field
 from typing import Any
+
 from .budget import UsageLedger
 from .context import RunContext
-from .errors import Deferred, PolicyDenied, BudgetExceeded
-from .events import EventStream
+from .errors import BudgetExceeded, PolicyDenied
 from .middleware import MiddlewareStack
-from .model import Model, ModelEvent, ModelRequest
+from .model import Model, ModelRequest
 from .policy import Policy
 from .registry import ToolRegistry
 from .types import Action, StopReason
+
 
 @dataclass
 class CoreJournal:
@@ -98,7 +99,7 @@ class AgentLoop:
         await self.middleware.after_run(self.context, result)
         return result
 
-    async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult:
+    async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult | DeferredToolRequests:
         pending = self._pending.pop(token, None)
         if pending is None:
             record = next((event for event in self.journal.pending_approvals() if event.get("token") == token), None)
@@ -131,7 +132,7 @@ class AgentLoop:
             return await self._run_loop()
         try:
             return await asyncio.wait_for(self._run_loop(), timeout=timeout)
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise BudgetExceeded(StopReason(code="wall_time_exceeded", message="wall-time budget exceeded")) from exc
 
     async def _run_loop(self) -> LoopResult | DeferredToolRequests:
@@ -207,7 +208,7 @@ class AgentLoop:
     async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
         async def one(item: DeferredToolRequest) -> Any:
             self.ledger.reserve_step(item.name)
-            call_id = f"{item.name}:{repr(sorted(item.validated_args.items()))}"
+            call_id = f"{item.name}:{sorted(item.validated_args.items())!r}"
             prior = self.journal.outcome_for(call_id)
             if prior is not None:
                 return prior["output"]
@@ -220,7 +221,7 @@ class AgentLoop:
                 if timeout is not None:
                     try:
                         result = await asyncio.wait_for(call, timeout=timeout)
-                    except asyncio.TimeoutError as exc:
+                    except TimeoutError as exc:
                         from .errors import BudgetExceeded
                         raise BudgetExceeded(StopReason(code="tool_wall_time_exceeded", message=f"tool wall-time budget exceeded: {item.name}")) from exc
                 else:

@@ -1,9 +1,10 @@
 import asyncio
+
 from loom import Budget, tool
-from loom.core.events import EventStream
-from loom.core.registry import ToolRegistry
 from loom.core.budget import UsageLedger
 from loom.core.errors import BudgetExceeded
+from loom.core.events import EventStream
+from loom.core.registry import ToolRegistry
 from loom.models.scripted import ScriptedModel
 
 
@@ -92,7 +93,7 @@ def test_explore_deny_is_structured():
 
 def test_budget_exceeded_is_structured():
     async def run():
-        from loom import simple_agent, Budget
+        from loom import Budget, simple_agent
         result = await simple_agent(model=ScriptedModel(["never"]), budget=Budget(steps=0)).run("go")
         assert result.stop_reason.code == "steps_exceeded"
         assert "step budget" in result.output
@@ -116,7 +117,6 @@ def test_parallel_tool_barrier():
 
 def test_middleware_order():
     async def run():
-        from loom import simple_agent
         from loom.core.middleware import Middleware, MiddlewareStack
         order = []
         class M(Middleware):

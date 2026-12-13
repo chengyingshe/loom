@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "integration" / "sell-outreach"))
-from backend import Lead, OutreachDraft
+from backend import OutreachDraft
 from sell_backend import SellAPIError, SellBackend
 
 

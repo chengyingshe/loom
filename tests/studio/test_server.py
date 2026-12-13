@@ -1,6 +1,8 @@
 import pytest
+
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
+
 from loom.studio.server.app import create_app
 
 SPEC = {"name": "demo", "entry": "a",

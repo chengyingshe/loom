@@ -1,7 +1,9 @@
 """Three-state policy decisions and monotonic tightening rules."""
 from enum import Enum
 from typing import Any
+
 from .types import Action, Decision
+
 
 class PolicyMode(str, Enum):
     DEFAULT = "default"

@@ -1,6 +1,8 @@
 """The deliberately narrow model protocol."""
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any, AsyncIterator, Protocol
+from typing import Any, Protocol
+
 
 @dataclass(frozen=True)
 class ModelRequest:

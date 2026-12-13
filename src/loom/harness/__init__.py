@@ -3,13 +3,21 @@ from pathlib import Path
 from typing import Any
 
 from loom.core.agent import Agent
+from loom.core.budget import Budget, UsageLedger
 from loom.core.loop import AgentLoop
+from loom.core.policy import Policy, PolicyMode
 from loom.core.registry import ToolRegistry
 from loom.core.tools import Tool
-from loom.core.budget import Budget, UsageLedger
-from loom.core.policy import Policy, PolicyMode
-from loom.middleware import MiddlewareStack, PlanningMiddleware, FilesystemMiddleware, SummarizationMiddleware, UsageMiddleware, SubagentsMiddleware
+from loom.middleware import (
+    FilesystemMiddleware,
+    MiddlewareStack,
+    PlanningMiddleware,
+    SubagentsMiddleware,
+    SummarizationMiddleware,
+    UsageMiddleware,
+)
 from loom.sandbox import LocalSandbox
+
 
 def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=()):
     selected = policy if isinstance(policy, Policy) else Policy(policy)
@@ -63,4 +71,4 @@ def coding_agent(*, model, tools=(), sandbox=None, budget=None, policy=PolicyMod
                          "required": ["path", "content"]})
     return _build(model, [command_tool, file_tool, *tools], budget, policy, middleware)
 
-__all__ = ["simple_agent", "deep_agent", "research_agent", "coding_agent"]
+__all__ = ["coding_agent", "deep_agent", "research_agent", "simple_agent"]

@@ -1,7 +1,10 @@
 """Node and edge schemas for WorkflowSpec."""
 from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from .values import ValueRef
+
 
 class BudgetSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")

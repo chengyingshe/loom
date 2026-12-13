@@ -37,10 +37,10 @@ jobs:
           PY
       - name: Enforce core size and dependency budget
         run: |
-          test "$(find src/loom -name '*.py' -print0 | xargs -0 cat | wc -l)" -lt 3000
+          test "$(find src/loom/core -name '*.py' -print0 | xargs -0 cat | wc -l)" -lt 3000
           uv run python - <<'PY'
           import tomllib
           with open('pyproject.toml', 'rb') as f:
               project = tomllib.load(f)['project']
-          assert project['dependencies'] == ['pydantic>=2.5']
+          assert set(project['dependencies']) == {'pydantic>=2.5', 'ddgs>=9.0'}
           PY

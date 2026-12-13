@@ -1,6 +1,15 @@
 import pytest
-from loom.workflow import (WorkflowSpec, NodeBase, EdgeSpec, StateField, FieldSpec, BudgetSpec,
-                           Runner, ArtifactRef, resolve_ref)
+
+from loom.workflow import (
+    BudgetSpec,
+    EdgeSpec,
+    FieldSpec,
+    NodeBase,
+    Runner,
+    StateField,
+    WorkflowSpec,
+    resolve_ref,
+)
 
 
 def mk(nodes, edges=(), state=None, **kw):

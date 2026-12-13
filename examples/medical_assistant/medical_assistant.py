@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 from loom import Budget, ScriptedModel, simple_agent, tool
-from loom.core.types import StopReason
 
 DISCLAIMER = "免责声明：仅供健康信息参考，不能替代医生诊断、检查或治疗。"
 RED_FLAGS = ("胸痛", "呼吸困难", "喘不上气", "意识障碍", "昏迷", "中风", "严重出血", "coughing blood")
@@ -38,7 +37,7 @@ def red_flag_message() -> str:
 async def search_knowledge(query: str) -> list[dict[str, Any]]:
     """Search the tiny local demonstration knowledge base; no network access."""
     data = json.loads((BASE / "knowledge_base.json").read_text(encoding="utf-8"))
-    terms = query.lower().split()
+    query.lower().split()
     matches = [topic for topic in data["topics"] if any(
         key.lower() in query.lower() for key in topic["keywords"]
     )]

@@ -1,6 +1,7 @@
 import pytest
+
 from loom import Budget, ScriptedModel, deep_agent
-from loom.middleware import MiddlewareStack, Middleware
+from loom.middleware import Middleware, MiddlewareStack
 
 
 @pytest.mark.asyncio

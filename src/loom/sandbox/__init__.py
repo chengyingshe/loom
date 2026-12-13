@@ -1,9 +1,12 @@
 """Small-process sandbox protocol with a Docker-compatible interface."""
 from __future__ import annotations
-import asyncio, os
+
+import asyncio
+import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
+
 
 @dataclass(frozen=True)
 class SandboxLimits:
@@ -39,7 +42,7 @@ class LocalSandbox:
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         try:
             out, err = await asyncio.wait_for(proc.communicate(), limits.timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             proc.kill(); await proc.wait()
             return SandboxResult(-1, "", "sandbox timeout", True)
         return SandboxResult(proc.returncode, out[:limits.max_output].decode(errors="replace"),
@@ -47,4 +50,3 @@ class LocalSandbox:
 
 class DockerSandbox(LocalSandbox):
     """Reserved adapter; deployments may replace execution with Docker."""
-    pass

@@ -1,7 +1,8 @@
 """Restricted, deterministic expression compiler."""
 import ast
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 FUNCTIONS: dict[str, Callable[..., Any]] = {
     "len": len, "abs": abs, "min": min, "max": max, "round": round,
@@ -35,6 +36,14 @@ def compile_expr(source: str) -> CompiledExpr:
         if isinstance(n, ast.Subscript): raise ValueError("indexing and slicing are forbidden")
     return CompiledExpr(source, tree,)
 
+def _contains(container, item) -> bool:
+    if not isinstance(container, (str, list, tuple, set, frozenset, dict)):
+        return False
+    try:
+        return item in container
+    except TypeError:
+        return False
+
 def _eval(n: ast.AST, env: dict[str, Any]) -> Any:
     if isinstance(n, ast.Constant): return n.value
     if isinstance(n, ast.List): return [_eval(x, env) for x in n.elts]
@@ -55,9 +64,9 @@ def _eval(n: ast.AST, env: dict[str, Any]) -> Any:
         for op, rhs in zip(n.ops, n.comparators):
             b = _eval(rhs, env)
             if isinstance(op, ast.In):
-                ok = a in b if isinstance(b, (str, list, tuple, set, frozenset, dict)) else False
+                ok = _contains(b, a)
             elif isinstance(op, ast.NotIn):
-                ok = a not in b if isinstance(b, (str, list, tuple, set, frozenset, dict)) else True
+                ok = not _contains(b, a)
             else:
                 ok = {ast.Eq:a==b, ast.NotEq:a!=b, ast.Lt:a<b, ast.LtE:a<=b, ast.Gt:a>b, ast.GtE:a>=b}[type(op)]
             if not ok: return False

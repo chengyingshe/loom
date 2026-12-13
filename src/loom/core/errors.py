@@ -1,6 +1,7 @@
 """Structured exceptions raised by the runtime."""
 from .types import StopReason
 
+
 class LoomError(Exception):
     """Base class for expected LOOM failures."""
 

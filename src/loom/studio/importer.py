@@ -7,13 +7,12 @@ represents anything else as an opaque rule node with a useful report.
 from __future__ import annotations
 
 import ast
-import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from loom.workflow import WorkflowSpec
-from loom.workflow.nodes import NodeBase, EdgeSpec
+from loom.workflow.nodes import EdgeSpec, NodeBase
 
 
 @dataclass
@@ -93,6 +92,7 @@ class StudioImporter:
             raise ValueError(f"cannot import Python source: {exc}") from exc
 
         if self._import_serialized_spec(tree):
+            assert self._serialized_spec is not None
             return self._serialized_spec, self.report
 
         self._collect_builder_calls(tree)
@@ -222,9 +222,7 @@ class StudioImporter:
                 self._add_node(NodeBase(id=node_id, type="loop", config={"body": {}, "max_rounds": 1}), "loop")
                 self.report.confirmations.append(f"{node_id}: loop bound could not be proven; max_rounds=1 placeholder")
                 self.report.add("warning", "loop has no statically known hard bound", node_id, statement.lineno)
-            elif isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
-                self._scan_call(statement.value)
-            elif isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call):
+            elif isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call) or isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call):
                 self._scan_call(statement.value)
 
     def _scan_call(self, call: ast.Call) -> None:

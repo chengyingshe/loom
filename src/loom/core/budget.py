@@ -1,7 +1,9 @@
 """Hard, caller-declared execution limits and usage ledger."""
 from dataclasses import dataclass
 from time import monotonic
+
 from .types import StopReason, Usage
+
 
 @dataclass
 class Budget:
@@ -54,7 +56,9 @@ class UsageLedger:
     def add_tokens(self, input_tokens: int, output_tokens: int) -> None:
         self.usage.input_tokens += input_tokens; self.usage.output_tokens += output_tokens
         reason = self.reason()
-        if reason: from .errors import BudgetExceeded; raise BudgetExceeded(reason)
+        if reason:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(reason)
     def reason(self, tool_name: str | None = None) -> StopReason | None:
         b = self.budget
         if b.steps is not None and self.steps > b.steps: return StopReason(code="steps_exceeded", message="step budget exceeded")

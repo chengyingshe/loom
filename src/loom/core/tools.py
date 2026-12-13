@@ -1,7 +1,9 @@
 """Tool contract and signature-derived JSON schema."""
 import inspect
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, get_type_hints
+from typing import Any, get_type_hints
+
 
 @dataclass(frozen=True)
 class Tool:

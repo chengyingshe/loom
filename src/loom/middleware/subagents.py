@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
+
 from loom.core.tools import Tool
+
 from .protocol import Middleware
 
 

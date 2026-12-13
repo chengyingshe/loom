@@ -1,6 +1,7 @@
 """Named capability registry used by workflow static validation."""
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
+
 
 @dataclass(frozen=True)
 class Capability:

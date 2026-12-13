@@ -1,10 +1,14 @@
 """Public Builder API compiling a fluent workflow to WorkflowSpec."""
 from __future__ import annotations
+
+import functools
+import operator
 from typing import Any
-from .spec import WorkflowSpec, FieldSpec, StateField
-from .nodes import NodeBase, BudgetSpec
+
 from .canonical import canonical_json, spec_hash
+from .nodes import BudgetSpec, NodeBase
 from .runner import Runner
+from .spec import FieldSpec, StateField, WorkflowSpec
 
 
 def _type_name(value: Any) -> str:
@@ -104,7 +108,7 @@ class Workflow:
         if not self._nodes:
             raise ValueError("workflow requires nodes")
         self._edges = []
-        branch_ids = sum(self._parallel_branches.values(), [])
+        branch_ids = functools.reduce(operator.iadd, self._parallel_branches.values(), [])
         for a, b in zip(self._nodes, self._nodes[1:]):
             if a.id in self._parallel_branches or a.id in branch_ids or b.id in branch_ids:
                 continue

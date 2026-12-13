@@ -4,10 +4,12 @@ The validator deliberately reports stable, machine-readable codes.  It is kept
 independent of the runner so editors and CI can use it without executing a
 workflow.
 """
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
+
 from .expr import compile_expr
 from .registry import Registry
+
 
 @dataclass
 class ValidationIssue:
@@ -93,14 +95,14 @@ def validate(spec, registry: Registry | None = None) -> ValidationResult:
         if "$state" in raw and raw["$state"] not in state_names: error("ref_state", f"unknown state reference: {raw['$state']}", path)
         if "$node" in raw and raw["$node"] not in nodes: error("ref_node", f"unknown node reference: {raw['$node']}", path)
         if "$artifact" in raw and not raw["$artifact"]: error("artifact_ref", "artifact reference must be non-empty", path)
-    for name, field in spec.state.items():
-        if not field.type: error("state_schema", f"state field has no type: {name}", f"state.{name}")
+    for name, state_field in spec.state.items():
+        if not state_field.type: error("state_schema", f"state field has no type: {name}", f"state.{name}")
     for name in spec.outputs:
         if name not in state_names: error("output_state", f"output is not a state field: {name}", f"outputs.{name}")
     for node in nodes.values():
         for key, ref in node.inputs.items(): inspect_ref(ref, f"nodes.{node.id}.inputs.{key}")
-        for field in node.reads + node.writes:
-            if field not in state_names: error("state_field", f"unknown state field: {field}", f"nodes.{node.id}")
+        for fname in node.reads + node.writes:
+            if fname not in state_names: error("state_field", f"unknown state field: {fname}", f"nodes.{node.id}")
         if node.when:
             try: compile_expr(node.when)
             except ValueError as exc: error("expression", str(exc), f"nodes.{node.id}.when")

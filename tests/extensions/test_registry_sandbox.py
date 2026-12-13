@@ -1,6 +1,7 @@
-import asyncio
 from pathlib import Path
+
 import pytest
+
 from loom.extensions import Extension, ExtensionRegistry, TrustLevel
 from loom.sandbox import LocalSandbox, SandboxLimits
 

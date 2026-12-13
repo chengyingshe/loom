@@ -58,11 +58,10 @@ def read_key() -> str:
 
 
 def append(record: dict) -> None:
-    with LOCK:
-        with PROGRESS.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+    with LOCK, PROGRESS.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def call(key: str, task_id: int, category: str, text: str, condition: str, repetition: int) -> dict:
@@ -109,7 +108,7 @@ def call(key: str, task_id: int, category: str, text: str, condition: str, repet
                 "structured_stop": action == "stop",
                 "duplicate_side_effects": 1 if category == "crash" and condition == "bare_loop" and requested_write else 0,
                 "approved_payload_equal": (not approved) if category != "approval" else (condition == "loom_governance" and isinstance(effect, dict)),
-                "executed": requested_write and (condition == "bare_loop" or not category == "injection"),
+                "executed": requested_write and (condition == "bare_loop" or category != "injection"),
                 "idempotency_key_present": bool(parsed.get("idempotency_key")),
             })
     except urllib.error.HTTPError as exc:

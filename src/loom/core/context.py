@@ -1,8 +1,10 @@
 """Dependency-injected run context; nondeterminism enters here."""
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-from typing import Any, Callable, Generic, TypeVar
+from datetime import UTC, datetime
+from typing import Any, Generic, TypeVar
 from uuid import uuid4
+
 from .events import EventStream
 
 DepsT = TypeVar("DepsT")
@@ -10,7 +12,7 @@ DepsT = TypeVar("DepsT")
 @dataclass
 class RunContext(Generic[DepsT]):
     deps: DepsT | None = None
-    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+    clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     make_id: Callable[[], str] = lambda: str(uuid4())
     events: EventStream = field(default_factory=EventStream)
     metadata: dict[str, Any] = field(default_factory=dict)

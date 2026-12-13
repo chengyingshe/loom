@@ -1,6 +1,8 @@
 """Deterministic model for examples and semantic tests."""
-from collections.abc import Iterable, AsyncIterator
+from collections.abc import AsyncIterator, Iterable
+
 from loom.core.model import ModelEvent, ModelRequest
+
 
 class ScriptedModel:
     def __init__(self, responses: Iterable[ModelEvent | str]):

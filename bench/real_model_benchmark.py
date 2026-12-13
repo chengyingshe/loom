@@ -59,11 +59,10 @@ def read_key() -> str:
 
 
 def append(record: dict) -> None:
-    with file_lock:
-        with PROGRESS.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
-            handle.flush()
-            os.fsync(handle.fileno())
+    with file_lock, PROGRESS.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
 
 
 def request(key: str, model: str, task_id: int, task: str, condition: str, phase: str) -> dict:

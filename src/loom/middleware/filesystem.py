@@ -1,5 +1,7 @@
 """Virtual filesystem memory with strict workspace confinement."""
 from pathlib import PurePosixPath
+
+
 class PathTraversalError(ValueError): pass
 class VirtualFileSystem:
     def __init__(self): self._files = {}

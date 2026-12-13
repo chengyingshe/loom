@@ -37,28 +37,28 @@ publish workflow. Its JSON fixture is checked against the builder's canonical sp
 
 ## 4. Deep-agent harness
 
-[`04_deep_agent_task.py`](../../examples/04_deep_agent_task.py) exercises the completed P1
+[`04_deep_agent_task.py`](https://github.com/chengyingshe/loom/blob/main/examples/04_deep_agent_task.py) exercises the completed P1
 preset with deterministic planning and filesystem memory.
 
 ## 5. MCP and Skills
 
-[`05_mcp_and_skills.py`](../../examples/05_mcp_and_skills.py) demonstrates local MCP discovery,
+[`05_mcp_and_skills.py`](https://github.com/chengyingshe/loom/blob/main/examples/05_mcp_and_skills.py) demonstrates local MCP discovery,
 trust re-approval on description changes, and sandboxed Skills execution.
 
 ## 6. Studio round trip
 
-[`06_studio_roundtrip.py`](../../examples/06_studio_roundtrip.py) imports, edits, exports, and
+[`06_studio_roundtrip.py`](https://github.com/chengyingshe/loom/blob/main/examples/06_studio_roundtrip.py) imports, edits, exports, and
 independently executes a WorkflowSpec while preserving its canonical hash.
 
 ## 7. Sell outreach
 
-[`07_sell_outreach.py`](../../examples/07_sell_outreach.py) demonstrates human-confirmed sending,
+[`07_sell_outreach.py`](https://github.com/chengyingshe/loom/blob/main/examples/07_sell_outreach.py) demonstrates human-confirmed sending,
 suppression re-checks, and idempotent approved payloads.
 
 ## Demos
 
-The [`deep_research_agent`](../../examples/deep_research_agent/) and
-[`medical_assistant`](../../examples/medical_assistant/) directories contain deterministic,
+The [`deep_research_agent`](https://github.com/chengyingshe/loom/blob/main/examples/deep_research_agent/) and
+[`medical_assistant`](https://github.com/chengyingshe/loom/blob/main/examples/medical_assistant/) directories contain deterministic,
 local-fixture demos that make no network or model calls.
 
 All seven examples and both demos are executable specifications; tests keep them runnable as

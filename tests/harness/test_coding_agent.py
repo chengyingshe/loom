@@ -1,8 +1,8 @@
 import pytest
 
 from loom import Budget, ScriptedModel, coding_agent
-from loom.sandbox import LocalSandbox, SandboxLimits
 from loom.core.loop import DeferredToolRequests
+from loom.sandbox import LocalSandbox, SandboxLimits
 
 
 @pytest.mark.asyncio

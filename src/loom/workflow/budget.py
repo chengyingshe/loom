@@ -1,7 +1,9 @@
 """Deterministic workflow budget reservation and settlement ledger."""
 from __future__ import annotations
+
 from dataclasses import dataclass, field
 from typing import Any
+
 
 @dataclass
 class BudgetLedger:
@@ -31,7 +33,7 @@ class BudgetLedger:
             self.reserved[name] = max(0, self.reserved.get(name, 0) - value)
             self.used[name] = self.used.get(name, 0) + value
 
-    def allocate(self, amount: dict[str, float | int], key: str = "") -> "BudgetLedger":
+    def allocate(self, amount: dict[str, float | int], key: str = "") -> BudgetLedger:
         """Reserve a child envelope from this ledger and return an isolated child."""
         self.reserve(amount, key)
         child = BudgetLedger()
@@ -39,13 +41,13 @@ class BudgetLedger:
         child.used, child.reserved = {}, {}
         return child
 
-    def settle_child(self, child: "BudgetLedger", key: str = "") -> None:
+    def settle_child(self, child: BudgetLedger, key: str = "") -> None:
         """Roll actual child usage into this ledger; unused reservation is returned."""
         for name, limit in child.limits.items():
             actual = child.used.get(name, 0)
             self.settle({name: actual}, key)
             # settle() above accounts actual usage; any unused parent reservation is released.
-            unused = max(0, limit - actual)
+            unused = max(0, (limit or 0) - actual)
             if unused:
                 self.reserved[name] = max(0, self.reserved.get(name, 0) - unused)
             if self.reserved.get(name) == 0:
@@ -55,7 +57,7 @@ class BudgetLedger:
         return {"limits": self.limits, "used": self.used, "reserved": self.reserved}
 
     @classmethod
-    def restore(cls, data: dict[str, Any]) -> "BudgetLedger":
+    def restore(cls, data: dict[str, Any]) -> BudgetLedger:
         obj = cls(); obj.limits, obj.used, obj.reserved = data["limits"], data["used"], data["reserved"]; return obj
 
 class BudgetExceeded(RuntimeError):

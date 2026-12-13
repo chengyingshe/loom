@@ -1,6 +1,7 @@
 """Explicit tool allowlist registry."""
 from .tools import Tool
 
+
 class ToolRegistry:
     def __init__(self, tools: list[Tool] | None = None):
         self._tools = {item.name: item for item in tools or []}

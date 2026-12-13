@@ -1,6 +1,8 @@
 """Value references used by Workflow IR."""
-from typing import Any, Literal
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
+
 
 class StateRef(BaseModel):
     model_config = ConfigDict(extra="forbid")

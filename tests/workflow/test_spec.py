@@ -1,5 +1,7 @@
-from loom.workflow import WorkflowSpec, NodeBase, AgentConfig, ParallelConfig
 import pytest
+
+from loom.workflow import AgentConfig, NodeBase, ParallelConfig, WorkflowSpec
+
 
 def test_spec_round_trip():
     spec = WorkflowSpec(name="demo", entry="start", nodes=[NodeBase(id="start", type="rule")])

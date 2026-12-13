@@ -11,7 +11,6 @@ from pathlib import Path
 from loom.studio import import_source
 from loom.workflow import spec_hash
 
-
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE3 = ROOT / "examples" / "03_research_workflow.py"
 

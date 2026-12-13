@@ -1,5 +1,7 @@
 """Tracing middleware with an intentionally tiny export interface."""
 from dataclasses import dataclass, field
+
+
 @dataclass
 class TraceSink:
     events: list[dict] = field(default_factory=list)

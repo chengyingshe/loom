@@ -4,14 +4,20 @@ SQLite storage, no auth (local/dev tool). Install: pip install loomai[studio]
 Run: uvicorn loom.studio.server.app:app --port 8765
 """
 from __future__ import annotations
-import json, sqlite3, threading, uuid
-from pathlib import Path
+
+import json
+import sqlite3
+import threading
+import uuid
+
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
+from loom.workflow.canonical import spec_hash
+from loom.workflow.runner import Runner
 from loom.workflow.spec import WorkflowSpec
 from loom.workflow.validate import validate
-from loom.workflow.runner import Runner
-from loom.workflow.canonical import spec_hash
+
 
 class SpecIn(BaseModel):
     spec: dict

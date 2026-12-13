@@ -1,9 +1,14 @@
 """LOOM extension protocol, trust registry, MCP and Skills adapters."""
+from .mcp import MCPClient, MCPServer
 from .registry import Extension, ExtensionRegistry, TrustLevel
 from .skills import Skill, SkillLoader
-from .mcp import MCPClient, MCPServer
 
 __all__ = [
-    "Extension", "ExtensionRegistry", "TrustLevel", "Skill", "SkillLoader",
-    "MCPClient", "MCPServer",
+    "Extension",
+    "ExtensionRegistry",
+    "MCPClient",
+    "MCPServer",
+    "Skill",
+    "SkillLoader",
+    "TrustLevel",
 ]

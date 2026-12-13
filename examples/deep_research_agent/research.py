@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 import threading
@@ -10,7 +11,6 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
-import json
 
 from loom import Budget, OpenAICompatibleModel, ScriptedModel, tool
 from loom.core import Policy, PolicyMode
@@ -71,7 +71,7 @@ class WebSearch:
                                   for r in rows if r.get("href", r.get("url"))]
                         if parsed:
                             return parsed
-                    except Exception:  # noqa: BLE001 - provider exceptions vary by backend
+                    except Exception:
                         continue
         return self._wikipedia_fallback(query)
 

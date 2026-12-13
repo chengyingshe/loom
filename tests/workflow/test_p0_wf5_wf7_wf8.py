@@ -1,5 +1,6 @@
 import pytest
-from loom.workflow import BudgetSpec, BudgetLedger, sign_pause_token, verify_pause_token
+
+from loom.workflow import BudgetLedger, BudgetSpec, sign_pause_token, verify_pause_token
 
 
 def test_pause_token_rejects_tampering():
@@ -34,8 +35,9 @@ def test_child_budget_is_isolated_and_rolls_up_actual_usage():
 
 @pytest.mark.asyncio
 async def test_timeout_is_structured_terminal_result():
-    from loom.workflow import NodeBase, Runner, WorkflowSpec
     import asyncio
+
+    from loom.workflow import NodeBase, Runner, WorkflowSpec
     async def slow(node, state, inputs):
         await asyncio.sleep(0.05)
     workflow = WorkflowSpec(name="timeout", entry="slow", nodes=[NodeBase(id="slow", type="agent", timeout_s=0.001)])

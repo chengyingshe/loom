@@ -1,9 +1,11 @@
 """Canonical serialization, hashing, and version migration for workflow specs."""
 from __future__ import annotations
+
 import hashlib
 import json
 from collections.abc import Callable
 from typing import Any
+
 from .spec import WorkflowSpec
 
 CURRENT_SPEC_VERSION = 1

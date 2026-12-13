@@ -1,9 +1,10 @@
 """Deterministic, checkpoint-aware workflow executor."""
 from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Any
 
-from .budget import BudgetLedger, BudgetExceeded
+from .budget import BudgetExceeded, BudgetLedger
 
 
 def _capability_name(config: dict, node_type: str) -> str:
@@ -14,14 +15,16 @@ def _capability_name(config: dict, node_type: str) -> str:
     model = config.get("model", {})
     return model.get("name", "") if isinstance(model, dict) else str(model)
 
-from .canonical import canonical_json, spec_hash
+import asyncio
+
+from .canonical import spec_hash
 from .checkpoint import checkpoint_store
 from .expr import compile_expr
 from .journal import Journal
-from .state import build_state
 from .registry import Registry
+from .state import build_state
 from .values import resolve_ref
-import asyncio
+
 
 @dataclass
 class WorkflowResult:
@@ -51,7 +54,7 @@ class Runner:
         state = build_state(self.spec, {**(inputs or {}), **snap.get("state", {})})
         done = set(snap.get("done", []))
         outcomes = dict(snap.get("outcomes", {}))
-        retry_counts = dict(snap.get("retry_counts", {}))
+        dict(snap.get("retry_counts", {}))
         journal = Journal(list(snap.get("events", [])))
         ledger = BudgetLedger.restore(snap["budget"]) if snap.get("budget") else BudgetLedger(self.spec.budget)
         nodes = {n.id: n for n in self.spec.nodes}
@@ -64,7 +67,7 @@ class Runner:
                 ready = [n for n in self.spec.nodes if n.id not in done and self._ready(n, incoming[n.id], done, outcomes, state, inputs or {})]
                 if not ready:
                     return self._result("failed", state, run_id, journal, "no ready nodes", outcomes)
-                node = sorted(ready, key=lambda x: x.id)[0]
+                node = min(ready, key=lambda x: x.id)
                 if node.when and not self._condition(node.when, state, inputs or {}, node):
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
@@ -72,7 +75,7 @@ class Runner:
                     try:
                         operation = self._execute(node, state, inputs or {}, fn, outcomes)
                         value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         value = {"error": {"code": "timeout", "node_id": node.id}, "terminal": True}
                     except asyncio.CancelledError:
                         journal.append("node_cancelled", node_id=node.id)
@@ -119,12 +122,9 @@ class Runner:
         if mapped:
             config = {**config, **mapped}
         if executor:
-            try:
-                value = executor(node, state.snapshot(), inputs)
-                if hasattr(value, "__await__"): value = await value
-                return value
-            except Exception:
-                raise
+            value = executor(node, state.snapshot(), inputs)
+            if hasattr(value, "__await__"): value = await value
+            return value
         if node.type in {"llm", "agent", "skill"}:
             kind = {"llm": "llm", "agent": "agent", "skill": "tool"}[node.type]
             name = _capability_name(config, node.type)

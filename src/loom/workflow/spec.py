@@ -1,7 +1,10 @@
 """WorkflowSpec top-level model."""
 from typing import Any, Literal
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from .nodes import NodeBase, EdgeSpec, BudgetSpec, PolicyRef
+
+from .nodes import BudgetSpec, EdgeSpec, NodeBase, PolicyRef
+
 
 class SpecMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")

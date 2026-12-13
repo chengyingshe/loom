@@ -1,5 +1,6 @@
 import asyncio
-from loom import Budget, OpenAICompatibleModel, PolicyMode, simple_agent, tool
+
+from loom import OpenAICompatibleModel, PolicyMode, simple_agent, tool
 from loom.core.loop import DeferredToolRequests
 from loom.models.scripted import ScriptedModel
 
@@ -14,7 +15,7 @@ def test_approval_write_has_zero_calls_until_approved():
             pause = await agent.run("write")
             assert isinstance(pause, DeferredToolRequests)
             before = len(calls)
-            result = await agent.resume(pause.pause_token, approve=approve)
+            await agent.resume(pause.pause_token, approve=approve)
             assert len(calls) == before + int(approve)
         denied = await simple_agent(model=ScriptedModel([{"tool_call": {"name": "write", "arguments": {"value": "x"}}}]), tools=[write], policy=PolicyMode.EXPLORE).run("write")
         assert denied.stop_reason.code == "policy_denied"

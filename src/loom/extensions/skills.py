@@ -1,10 +1,12 @@
 """SKILL.md frontmatter loading and sandboxed script execution."""
 from __future__ import annotations
+
+import hashlib
 from dataclasses import dataclass
-import hashlib, re
 from pathlib import Path
-from typing import Any
+
 from loom.sandbox import LocalSandbox, SandboxResult
+
 
 @dataclass(frozen=True)
 class Skill:

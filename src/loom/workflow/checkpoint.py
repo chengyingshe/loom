@@ -1,9 +1,10 @@
 """Checkpoint store protocol and deterministic in-memory/file implementations."""
 from __future__ import annotations
-import json
+
+import base64
 import hashlib
 import hmac
-import base64
+import json
 from pathlib import Path
 from typing import Any, Protocol
 
