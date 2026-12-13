@@ -177,6 +177,11 @@ class Runner:
             child = config.get("spec_ref") or config.get("spec")
             if isinstance(child, dict):
                 from .spec import WorkflowSpec
+                # Accept ordinary pydantic dumps as well as canonical alias dumps.
+                child = dict(child)
+                child["state"] = {name: ({key: value for key, value in field.items() if key != "schema_"}
+                                             if isinstance(field, dict) else field)
+                                  for name, field in child.get("state", {}).items()}
                 child = WorkflowSpec.model_validate(child)
             if child is not None:
                 result = await Runner(child, self.store, executor).run(state.snapshot(), run_id=f"sub:{node.id}")
