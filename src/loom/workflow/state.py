@@ -6,9 +6,9 @@ from typing import Any, Callable
 Reducer = Callable[[Any, Any], Any]
 
 def replace(old: Any, new: Any) -> Any: return new
-def append(old: list, new: Any) -> list: return old + (new if isinstance(new, list) else [new])
-def extend(old: list, new: list) -> list: return old + new
-def sum_values(old: Any, new: Any) -> Any: return old + new
+def append(old: list | None, new: Any) -> list: return (old or []) + (new if isinstance(new, list) else [new])
+def extend(old: list | None, new: list) -> list: return (old or []) + new
+def sum_values(old: Any, new: Any) -> Any: return new if old is None else old + new
 REDUCERS: dict[str, Reducer] = {"replace": replace, "append": append, "extend": extend, "sum": sum_values}
 
 class StateStore:

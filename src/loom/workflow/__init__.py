@@ -7,7 +7,7 @@ from .validate import ValidationIssue, ValidationResult, validate
 from .state import StateStore, build_state, REDUCERS
 from .budget import BudgetLedger, BudgetExceeded
 from .journal import Journal
-from .checkpoint import CheckpointStore, MemoryCheckpointStore, FileCheckpointStore, checkpoint_store
+from .checkpoint import CheckpointStore, MemoryCheckpointStore, FileCheckpointStore, checkpoint_store, sign_pause_token, verify_pause_token
 from .runner import Runner, WorkflowResult
 from .builder import Workflow, llm, agent, gate, human, join, parallel, publish, search, fetch
 

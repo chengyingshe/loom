@@ -1,8 +1,30 @@
 """Checkpoint store protocol and deterministic in-memory/file implementations."""
 from __future__ import annotations
 import json
+import hashlib
+import hmac
+import base64
 from pathlib import Path
 from typing import Any, Protocol
+
+
+def sign_pause_token(run_id: str, activation_id: str, secret: str) -> str:
+    payload = f"{run_id}:{activation_id}".encode()
+    sig = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(payload + b"." + sig).decode()
+
+
+def verify_pause_token(token: str, secret: str) -> tuple[str, str]:
+    try:
+        raw = base64.urlsafe_b64decode(token.encode())
+        payload, sig = raw.rsplit(b".", 1)
+        expected = hmac.new(secret.encode(), payload, hashlib.sha256).digest()
+        if not hmac.compare_digest(sig, expected): raise ValueError("invalid pause token")
+        run_id, activation_id = payload.decode().split(":", 1)
+        return run_id, activation_id
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ValueError("invalid pause token") from exc
+
 
 class CheckpointStore(Protocol):
     def save(self, run_id: str, snapshot: dict[str, Any]) -> str: ...
