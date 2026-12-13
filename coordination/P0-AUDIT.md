@@ -10,7 +10,7 @@
 | CORE-2 Tool 契约 | 部分 | `tests/core/test_foundation.py::test_tool_schema_and_registry`; `tests/core/test_round5.py::test_approval_approve_and_reject_continue_to_text` | schema/注册/审批存在；参数校验失败 ModelRetry、ToolFailed 终局、大结果 artifact 引用未实现。 |
 | CORE-3 Event 流 | 已实现（范围内） | `tests/core/test_foundation.py::test_event_sequence`; `tests/core/test_p0_hardening.py::test_loop_emits_typed_agent_turn_message_and_tool_events`; `test_event_stream_ag_ui_and_context_offload`; `test_ag_ui_mapping_covers_all_core_event_types` | loop typed 事件单调 seq；EventStream 提供 stream/run 分层；AG-UI 映射使用 `RUN_*`、`STEP_*`、`TEXT_MESSAGE_*`、`TOOL_CALL_*` 真实类型名并有完整性测试。 |
 | CORE-4 Policy 门禁 | 已实现（范围内） | `tests/core/test_round5.py::test_explore_deny_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist` | DEFAULT/DONT_ASK 收紧；external 工具首次 require_approval、精确工具+参数批准后 allow、参数变化再次 require_approval；deny 规则只收紧；validated_args 先校验后进入 policy/执行。 |
-| CORE-5 Budget | 已实现（范围内） | `tests/core/test_foundation.py::test_budget_is_structured`; `tests/core/test_round5.py::test_budget_exceeded_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist` | wall/per-tool 计数、硬取消（`asyncio.wait_for`）、预设与结构化停止覆盖；超限在单次调用出口停止，新的 loop 实例可续跑。 |
+| CORE-5 Budget | 部分 | `tests/core/test_foundation.py::test_budget_is_structured`; `tests/core/test_round5.py::test_budget_exceeded_is_structured`; `tests/core/test_p0_hardening.py::test_policy_approval_is_exact_and_budget_presets_exist` | wall/per-tool 计数、硬取消（`asyncio.wait_for`）、预设与结构化停止覆盖；协调者 2026-12-13 复核：wait_for 硬取消已实现，但无慢工具副作用未完成/超限续跑的契约测试，证据补齐前保持部分。 |
 | CORE-6 Journal/Trajectory | 部分 | `tests/workflow/test_runner.py::test_replay_is_identical`; `tests/core/test_round5.py::test_replay_is_deterministic`; `tests/core/test_p0_contracts.py::test_journal_intent_outcome_is_append_only_and_completed_write_is_not_replayed` | core loop 已持久化 append-only intent/outcome 并按稳定 call key 跳过已完成工具；分支树/fork/live-rerun 仍未实现。 |
 | CORE-7 Model 窄协议 | 已实现（范围内） | `tests/core/test_foundation.py::test_scripted_model`; `tests/core/test_round5.py::test_openai_compatible_adapter_request_and_tool_call` | `complete` 协议、ScriptedModel、OpenAI-compatible 适配器已覆盖；真实网络流式运行和 KeyPool 仍非本轮 P0 证据。 |
 | CORE-8 上下文与依赖 | 已实现（范围内） | `tests/core/test_round5.py::test_middleware_order`; `tests/core/test_p0_contracts.py::test_structured_output_retries_independently_then_stops_structured`; `tests/core/test_p0_hardening.py::test_event_stream_ag_ui_and_context_offload` | RunContext 泛型、超阈值结果 artifact offload/回读、distill 与不可信标注已覆盖。 |
@@ -25,7 +25,7 @@
 | WF-3 状态模型 | 已实现（范围内） | `tests/workflow/test_p0_wf6_wf3.py::test_reducers_and_write_declaration_are_enforced`; `test_artifact_reference_is_opaque_and_path_refs_resolve`; `test_subworkflow_frame_does_not_write_parent_undeclared_key` | typed state、声明式 writes、reducers、ValueRef 与 artifact 不透明引用、subworkflow frame 隔离均有契约证据。 |
 | WF-4 条件表达式 | 已实现（范围内） | `tests/workflow/test_expr.py`; `tests/workflow/test_runner.py::test_rule_branch_and_gate_are_structured` | 受限表达式编译/执行已覆盖；更完整类型检查需后续补强。 |
 | WF-5 执行语义 | 部分 | `tests/workflow/test_runner.py::test_join_modes`; `test_loop_budget_declared_and_subworkflow_frame`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_budget_reservation_and_settlement_are_global` | 就绪队列、join、loop max_rounds 与预算预留/结算有证据；skip 传播、gate 回跳计数、取消/超时仍未完整实现。 |
-| WF-6 静态校验 | 已实现（范围内） | `tests/workflow/test_p0_wf6_wf3.py::test_static_contracts_are_machine_readable` | 结构、可达性、环、边形态、state/ValueRef/artifact、表达式、注册表、预算终止相关检查均有稳定 error code 契约；完整类型相容性仍需后续强化。 |
+| WF-6 静态校验 | 部分 | `tests/workflow/test_p0_wf6_wf3.py::test_static_contracts_are_machine_readable` | 结构、可达性、环、边形态、state/ValueRef/artifact、表达式、注册表、预算终止相关检查均有稳定 error code 契约；协调者 2026-12-13 复核：参数化非法 spec 用例 11 条，未达 PRD 17 条逐条计数，补齐前保持部分。 |
 | WF-7 Checkpoint 与恢复 | 部分 | `tests/workflow/test_runner.py::test_checkpoint_crash_resume_does_not_repeat_completed_node`; `test_human_pause_resumes_across_runner_instances`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_pause_token_rejects_tampering` | 节点 checkpoint/human 恢复、canonical hash 变更拒绝与 HMAC 暂停 token 篡改拒绝有证据；写工具崩溃矩阵仍待补。 |
 | WF-8 预算贯穿 | 部分 | `tests/workflow/test_runner.py::test_budget_excess_is_structured_stop`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_budget_reservation_and_settlement_are_global` | 节点步数预算、结构化停止与全局预留/结算有证据；向下划拨、usage 向上汇总和续跑结算仍未完整实现。 |
 | WF-9 Builder API | 部分 | `tests/workflow/test_spec.py`; `tests/workflow/test_runner.py::test_registered_llm_agent_and_skill_execute` | Builder、代码导出和 canonical hash 基础存在；完整 IR↔Builder 往返无损及所有节点声明覆盖不足。 |
@@ -33,7 +33,7 @@
 ## P0 出口核对
 
 - Example 1–3：2026-12-13 第三轮协调者独立真实运行均 exit 0（Example3 json_matches_fixture: True）；
-- pytest：本轮真实运行 `uv run --extra dev pytest -q` 94 passed（1 warning）；
+- pytest：本轮真实运行 `uv run --extra dev pytest -q` 95 passed（1 warning，三泳道合并后主仓复测）；
 - core <3000 行/单依赖：未在本审计中重新量化；
 - 崩溃注入写副作用零重复：workflow 节点 checkpoint 有测试，core tool intent/outcome 尚不足；
 - 未审批写执行为 0：已有审批测试，但尚未覆盖并行混合调用和跨进程恢复；
