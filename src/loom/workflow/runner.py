@@ -54,8 +54,19 @@ class Runner:
         state = build_state(self.spec, {**(inputs or {}), **snap.get("state", {})})
         done = set(snap.get("done", []))
         outcomes = dict(snap.get("outcomes", {}))
-        dict(snap.get("retry_counts", {}))
+        retry_counts = dict(snap.get("retry_counts", {}))
         journal = Journal(list(snap.get("events", [])))
+        # Pending writes are replayed exactly once when a checkpoint was
+        # captured between intent and outcome; never invoke the writer again.
+        for event in journal.events:
+            activation_id = event.get("activation_id")
+            if event.get("kind") == "pending_writes" and "output" in event and activation_id not in outcomes:
+                writes = event.get("writes", {})
+                state.apply(writes)
+                output = event.get("output", {})
+                journal.outcome(activation_id, output)
+                outcomes[activation_id] = output
+                done.add(activation_id)
         ledger = BudgetLedger.restore(snap["budget"]) if snap.get("budget") else BudgetLedger(self.spec.budget)
         nodes = {n.id: n for n in self.spec.nodes}
         incoming = {n.id: [] for n in self.spec.nodes}
@@ -87,26 +98,39 @@ class Runner:
                         ledger.release({"steps": 1}, node.id)
                         raise
                     if value.get("human_pending") and not (inputs or {}).get("human_response"):
+                        # A pause is not usage: release the in-flight step so
+                        # resume does not double-reserve it across checkpoints.
+                        ledger.release({"steps": 1}, node.id)
                         journal.append("human_pending", activation_id=node.id, prompt=value.get("prompt", ""))
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                         return self._result("paused", state, run_id, journal, "human input required", outcomes)
+                    if isinstance(value, dict) and value.get("retry_requested"):
+                        attempt = retry_counts.get(node.id, 0)
+                        max_retries = int(value.get("max_retries", 0))
+                        ledger.release({"steps": 1}, node.id)
+                        if attempt < max_retries:
+                            retry_counts[node.id] = attempt + 1
+                            journal.append("node_retry", node_id=node.id, attempt=attempt + 1)
+                            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                            continue
+                        value = value.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})
                     if isinstance(value, dict) and value.get("terminal"):
                         journal.outcome(node.id, value)
                         outcomes[node.id] = value
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
                     writes, output = self._normalise(value)
                     if value.get("human_pending"):
                         writes = (inputs or {}).get("human_response", {})
                         output = {"accepted": True}
                     if writes:
-                        journal.pending(node.id, writes)
+                        journal.pending(node.id, writes, output)
                         state.apply(writes, allowed=set(node.writes) if node.writes else None)
                     journal.outcome(node.id, output)
                     outcomes[node.id] = output
                     ledger.settle({"steps": 1}, node.id)
                 done.add(node.id)
-                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "canonical_hash": spec_hash(self.spec)})
+                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
         except BudgetExceeded as exc:
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)
         return self._result("completed", state, run_id, journal, None, outcomes)
@@ -177,6 +201,10 @@ class Runner:
             if not passed and config.get("on_fail") == "fallback":
                 fallback = config.get("fallback")
                 return {"passed": False, "blocked": True, "fallback": fallback, "used_fallback": True}
+            if not passed and config.get("on_fail") == "retry":
+                return {"passed": False, "blocked": True, "retry_requested": True,
+                        "max_retries": int(config.get("max_retries", 0)),
+                        "fallback": config.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})}
             return {"passed": passed, "blocked": not passed, "used_fallback": False}
         if node.type == "loop":
             limit = int(config.get("max_rounds", config.get("max_iterations", 1)))
