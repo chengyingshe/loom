@@ -13,6 +13,7 @@ P0 completeness audit and hardening on `lane/core`.
 - Added tool argument validation before policy/execution; invalid model calls are fed back as structured `ModelRetry` messages.
 - Added typed agent/turn/message/tool event emission with monotonic sequence numbers while preserving the existing event compatibility view.
 - Added focused P0 hardening tests for retryable invalid arguments and event stream completeness.
+- Added terminal `ToolFailed` handling, per-tool `timeout_s`/`max_calls` contract fields, journal digest/fork primitives, and HMAC token primitives; retained partial audit status where enforcement evidence is incomplete.
 
 ## Verification
 - `uv run --extra dev pytest -q`: **98 passed** (one dependency deprecation warning).

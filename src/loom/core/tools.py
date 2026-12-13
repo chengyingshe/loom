@@ -11,6 +11,8 @@ class Tool:
     side_effect: str = "read"
     requires_approval: bool = False
     idempotent: bool = False
+    timeout_s: float | None = None
+    max_calls: int | None = None
     schema: dict[str, Any] | None = None
 
     def validate_args(self, kwargs: dict[str, Any]) -> dict[str, Any]:
@@ -44,7 +46,7 @@ class Tool:
         result = self.function(**kwargs)
         return await result if inspect.isawaitable(result) else result
 
-def tool(*, side_effect: str = "read", name: str | None = None, requires_approval: bool = False, idempotent: bool = False):
+def tool(*, side_effect: str = "read", name: str | None = None, requires_approval: bool = False, idempotent: bool = False, timeout_s: float | None = None, max_calls: int | None = None):
     def decorate(fn: Callable[..., Any]) -> Tool:
         hints = get_type_hints(fn)
         properties: dict[str, Any] = {}
@@ -55,7 +57,7 @@ def tool(*, side_effect: str = "read", name: str | None = None, requires_approva
             if param.default is inspect.Parameter.empty:
                 required.append(param.name)
         schema = {"type": "object", "properties": properties, "required": required}
-        return Tool(name=name or fn.__name__, description=inspect.getdoc(fn) or "", function=fn, side_effect=side_effect, requires_approval=requires_approval, idempotent=idempotent, schema=schema)
+        return Tool(name=name or fn.__name__, description=inspect.getdoc(fn) or "", function=fn, side_effect=side_effect, requires_approval=requires_approval, idempotent=idempotent, timeout_s=timeout_s, max_calls=max_calls, schema=schema)
     return decorate
 
 def _json_type(annotation: Any) -> str:

@@ -1,5 +1,9 @@
 """Agent loop: model turns, validated tool execution, and structured stops."""
 import asyncio
+import hashlib
+import hmac
+import json
+import secrets
 from dataclasses import dataclass, field
 from typing import Any
 from .budget import UsageLedger
@@ -14,13 +18,41 @@ from .types import Action, StopReason
 
 @dataclass
 class CoreJournal:
-    """Small append-only journal for tool intents and outcomes."""
+    """Append-only journal for intents, outcomes, branches, and approvals."""
     events: list[dict[str, Any]] = field(default_factory=list)
+    secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
 
     def append(self, kind: str, **data):
         event = {"seq": len(self.events), "kind": kind, **data}
         self.events.append(event)
         return event
+
+    def fork(self, *, at: int | None = None) -> "CoreJournal":
+        """Create a child trajectory without mutating this journal."""
+        prefix = self.events if at is None else self.events[:at]
+        child = CoreJournal.restore(prefix)
+        child.append("fork", parent_seq=len(prefix), parent_digest=self.digest())
+        return child
+
+    def digest(self) -> str:
+        payload = json.dumps(self.events, sort_keys=True, separators=(",", ":")).encode()
+        return hashlib.sha256(payload).hexdigest()
+
+    def sign(self, payload: str) -> str:
+        return hmac.new(self.secret, payload.encode(), hashlib.sha256).hexdigest()
+
+    def issue_token(self, payload: str) -> str:
+        return f"{payload}.{self.sign(payload)}"
+
+    def verify(self, payload: str, signature: str) -> bool:
+        return hmac.compare_digest(self.sign(payload), signature)
+
+    def verify_token(self, token: str) -> bool:
+        try:
+            payload, signature = token.rsplit(".", 1)
+        except ValueError:
+            return False
+        return self.verify(payload, signature)
 
     def intent(self, call_id: str, name: str, args: dict[str, Any], side_effect: str):
         return self.append("tool_intent", call_id=call_id, name=name, args=args, side_effect=side_effect)
@@ -35,8 +67,8 @@ class CoreJournal:
         return [dict(event) for event in self.events]
 
     @classmethod
-    def restore(cls, events: list[dict[str, Any]]):
-        return cls([dict(event) for event in events])
+    def restore(cls, events: list[dict[str, Any]], *, secret: bytes | None = None):
+        return cls([dict(event) for event in events], secret=secret or secrets.token_bytes(32))
 
     def pending_approvals(self):
         return [event for event in self.events if event["kind"] == "approval_pending"]
@@ -95,6 +127,12 @@ class AgentLoop:
             result = self._stopped(exc.stop_reason)
         except PolicyDenied as exc:
             result = self._stopped(StopReason(code="policy_denied", message=exc.reason))
+        except Exception as exc:
+            from .errors import ToolFailed
+            if isinstance(exc, ToolFailed):
+                result = self._stopped(StopReason(code="tool_failed", message=str(exc)))
+            else:
+                raise
         await self.middleware.after_run(self.context, result)
         return result
 
@@ -122,6 +160,12 @@ class AgentLoop:
             result = self._stopped(exc.stop_reason)
         except PolicyDenied as exc:
             result = self._stopped(StopReason(code="policy_denied", message=exc.reason))
+        except Exception as exc:
+            from .errors import ToolFailed
+            if isinstance(exc, ToolFailed):
+                result = self._stopped(StopReason(code="tool_failed", message=str(exc)))
+            else:
+                raise
         await self.middleware.after_run(self.context, result)
         return result
 
@@ -215,8 +259,9 @@ class AgentLoop:
             self.context.emit("tool", "started", name=item.name, args=item.validated_args)
             self.ledger.tool_started[item.name] = __import__("time").monotonic()
             try:
-                timeout = self.ledger.budget.per_tool_wall_s
-                call = self.registry.get(item.name).call(**item.validated_args)
+                tool = self.registry.get(item.name)
+                timeout = tool.timeout_s if tool.timeout_s is not None else self.ledger.budget.per_tool_wall_s
+                call = tool.call(**item.validated_args)
                 if timeout is not None:
                     try:
                         result = await asyncio.wait_for(call, timeout=timeout)
@@ -225,6 +270,13 @@ class AgentLoop:
                         raise BudgetExceeded(StopReason(code="tool_wall_time_exceeded", message=f"tool wall-time budget exceeded: {item.name}")) from exc
                 else:
                     result = await call
+            except Exception as exc:
+                from .errors import BudgetExceeded, ToolFailed
+                if isinstance(exc, BudgetExceeded):
+                    raise
+                self.journal.append("tool_failure", call_id=call_id, name=item.name, message=str(exc))
+                raise ToolFailed(item.name, str(exc)) from exc
+            else:
                 result = self.context.offload(result)
                 self.journal.outcome(call_id, result)
                 self.context.emit("tool", "completed", name=item.name, result=self.context.distill(result))
