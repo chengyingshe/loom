@@ -31,6 +31,26 @@ class BudgetLedger:
             self.reserved[name] = max(0, self.reserved.get(name, 0) - value)
             self.used[name] = self.used.get(name, 0) + value
 
+    def allocate(self, amount: dict[str, float | int], key: str = "") -> "BudgetLedger":
+        """Reserve a child envelope from this ledger and return an isolated child."""
+        self.reserve(amount, key)
+        child = BudgetLedger()
+        child.limits = dict(amount)
+        child.used, child.reserved = {}, {}
+        return child
+
+    def settle_child(self, child: "BudgetLedger", key: str = "") -> None:
+        """Roll actual child usage into this ledger; unused reservation is returned."""
+        for name, limit in child.limits.items():
+            actual = child.used.get(name, 0)
+            self.settle({name: actual}, key)
+            # settle() above accounts actual usage; any unused parent reservation is released.
+            unused = max(0, limit - actual)
+            if unused:
+                self.reserved[name] = max(0, self.reserved.get(name, 0) - unused)
+            if self.reserved.get(name) == 0:
+                self.reserved.pop(name, None)
+
     def snapshot(self) -> dict[str, Any]:
         return {"limits": self.limits, "used": self.used, "reserved": self.reserved}
 

@@ -6,7 +6,7 @@
 - LOOM harness 实验验证：已运行 `bench/validation_suite.py`；原始 JSON 在 `bench/validation-run.json`，结果/失败项/预注册判读在 `bench/RESULTS.md`。Replay 100/100，崩溃恢复重复写副作用 0，20/20 未审批写拦截，预算一阶探针超支 0；审批载荷一致、context offload、凭据扫描、完整 50 场景门禁、子预算隔离与性能精测明确标为未支持/未测，未冒充通过。
 - T14 执行器：Runner 支持注册表按名调用 llm/agent/skill；失败和未注册能力返回结构化终止结果；human 节点暂停并通过 checkpoint + `human_response` 恢复，不重复已完成节点。默认桩明确为确定性注册实现，不冒充真实 LLM。
 - 代码导出：`WorkflowSpec.to_source()` / `export_python` / `to_python` 与 Builder 对应入口；导出源码可 `exec` 重建 `WorkflowSpec`，canonical hash 保持一致。
-- 本轮 WF-6/WF-3：静态检查稳定 error code 契约、reducers/ValueRef/artifact 与 subworkflow frame 隔离已补；WF-7/8 补充 HMAC 暂停 token 篡改拒绝及全局预算预留/结算契约。全量 pytest：94 passed。
+- 本轮 WF-6/WF-3：静态检查扩展为 20 个逐条非法 spec 断言，并补充节点类型、超时与预算边界 error code；WF-5/8 增加节点超时结构化终止、子预算隔离、实际 usage 向上汇总与未用额度退还契约。全量 pytest：103 passed。
 - Replay：现有 replay 路径保持确定性，journal 写入按事件顺序恢复 state。
 - 崩溃恢复：checkpoint 在每个完成节点后落盘，Runner 新实例可从文件恢复；完成节点不会重复执行。
 - 扩展注册表：builtin/catalog/external 三级信任、catalog scope/permissions 收紧、external 默认审批、描述 hash pinning、untrusted output 标记、entry-point discovery 与 manifest。
