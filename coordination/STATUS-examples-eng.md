@@ -35,4 +35,6 @@
 - Updated README and bilingual examples indexes to cover Examples 01–07 plus the `deep_research_agent` and `medical_assistant` demos.
 - Marked P0, P1, and Studio status complete based on the checked-in deterministic examples and tests.
 - Added `bench/deterministic_checks.py`: 25/25 approval payloads identical and 100/100 context offload readbacks exact.
-- Appended the reproducible results to `bench/RESULTS.md`; no network or real model calls were made.
+- Appended the reproducible results to `bench/RESULTS.md`; deterministic validation now covers 50/50 gate scenarios and 20 fresh-process cold-import samples.
+- Probed ddgs backends (`duckduckgo`, `brave`, `bing`), regions, and bounded timeouts. All providers were unavailable or timed out in this environment; the example now records that behavior through a narrow Wikipedia API fallback and uses a browser UA for the real-model path.
+- The real-model deep-research sample was attempted with the environment-only key and browser UA but timed out before producing a report; no credential or partial output was retained.

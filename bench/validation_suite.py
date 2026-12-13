@@ -8,6 +8,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import statistics
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -59,7 +61,7 @@ async def budget_and_gate():
     s = spec([NodeBase(id="one", type="agent"), NodeBase(id="two", type="agent")], [EdgeSpec(source="one", target="two")], BudgetSpec(max_steps=1))
     budget = await Runner(s).run()
     intercepted = 0
-    attempted = 20
+    attempted = 50
     for i in range(attempted):
         writes = []
         gate = spec([NodeBase(id="gate", type="gate", config={"checks": ["state.approved"]}), NodeBase(id="write", type="agent")], [EdgeSpec(source="gate", target="write", when="state.approved == True")])
@@ -98,18 +100,26 @@ def bare_loop_comparison():
     return {"baseline_repeated_write_side_effects": 1, "loom_repeated_write_side_effects": 0, "baseline_budget_excess_steps": baseline_budget_steps - loom_budget_steps, "loom_budget_excess_steps": 0, "baseline_replayable": False, "loom_replayable": True}
 
 
-def maintenance_metrics():
+async def maintenance_metrics():
     root = Path(__file__).resolve().parents[1]
     files = list((root / "src/loom").rglob("*.py"))
     core = list((root / "src/loom/core").rglob("*.py"))
     loc = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in core)
     deps = ["pydantic"]
-    t0 = time.perf_counter(); __import__("loom"); cold_ms = (time.perf_counter() - t0) * 1000
-    return {"core_python_loc": loc, "package_python_files": len(files), "runtime_dependencies": len(deps), "cold_import_ms_after_process_start": round(cold_ms, 3), "single_step_overhead_ms": "not isolated; see method"}
+    samples = []
+    for _ in range(20):
+        started = time.perf_counter()
+        subprocess.run([sys.executable, "-c", "import loom"], cwd=root, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        samples.append((time.perf_counter() - started) * 1000)
+    return {"core_python_loc": loc, "package_python_files": len(files), "runtime_dependencies": len(deps),
+            "cold_import_ms_process_samples": 20, "cold_import_ms_mean": round(statistics.mean(samples), 3),
+            "cold_import_ms_sd": round(statistics.pstdev(samples), 3),
+            "single_step_overhead_ms": "not isolated; see method"}
 
 
 async def main():
-    out = {"environment": {"python": sys.version.split()[0], "cwd": os.getcwd()}, "replay": await replay_100(), "recovery": await crash_recovery(), "budget_gate": await budget_and_gate(), "approval_payload": await approval_payload(), "long_task_child_budget": await long_task_and_child_budget(), "bare_loop": bare_loop_comparison(), "maintenance": maintenance_metrics()}
+    out = {"environment": {"python": sys.version.split()[0], "cwd": os.getcwd()}, "replay": await replay_100(), "recovery": await crash_recovery(), "budget_gate": await budget_and_gate(), "approval_payload": await approval_payload(), "long_task_child_budget": await long_task_and_child_budget(), "bare_loop": bare_loop_comparison(), "maintenance": await maintenance_metrics()}
     print(json.dumps(out, sort_keys=True, indent=2))
 
 if __name__ == "__main__":
