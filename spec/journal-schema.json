@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://loom.dev/spec/journal-schema.json",
+  "title": "LOOM M0 journal event",
+  "type": "object",
+  "required": ["seq", "kind", "run_id", "timestamp"],
+  "properties": {
+    "seq": {"type": "integer", "minimum": 0},
+    "kind": {
+      "enum": [
+        "run_started", "run_finished", "model_requested", "model_completed",
+        "tool_intent", "tool_outcome", "approval_pending",
+        "approval_resolved", "rollback_started", "rollback_completed",
+        "budget_reserved", "budget_settled", "budget_released",
+        "budget_exceeded", "checkpoint_saved", "fork", "error"
+      ]
+    },
+    "run_id": {"type": "string", "minLength": 1},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "call_id": {"type": "string"},
+    "approval_id": {"type": "string"},
+    "name": {"type": "string"},
+    "args": {"type": "object"},
+    "args_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "decision": {"enum": ["allow", "deny", "require_approval", "approved", "rejected"]},
+    "resource": {"enum": ["steps", "tokens", "cost", "wall_s", "per_tool"]},
+    "amount": {"type": "number", "minimum": 0},
+    "usage": {"type": "object", "additionalProperties": {"type": "number", "minimum": 0}},
+    "output": {},
+    "reason": {"type": "string"},
+    "target_seq": {"type": "integer", "minimum": 0},
+    "data": {"type": "object"}
+  },
+  "allOf": [
+    {"if": {"properties": {"kind": {"const": "tool_intent"}}}, "then": {"required": ["call_id", "name", "args", "args_hash"]}},
+    {"if": {"properties": {"kind": {"const": "tool_outcome"}}}, "then": {"required": ["call_id", "output"]}},
+    {"if": {"properties": {"kind": {"enum": ["approval_pending", "approval_resolved"]}}}, "then": {"required": ["approval_id", "call_id", "args_hash"]}},
+    {"if": {"properties": {"kind": {"enum": ["budget_reserved", "budget_settled", "budget_released", "budget_exceeded"]}}}, "then": {"required": ["resource", "amount"]}},
+    {"if": {"properties": {"kind": {"enum": ["rollback_started", "rollback_completed"]}}}, "then": {"required": ["target_seq"]}}
+  ],
+  "additionalProperties": false
+}
