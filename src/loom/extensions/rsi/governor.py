@@ -18,6 +18,7 @@ class Usage:
     steps: int = 0
     wall_s: float = 0.0
     tool_calls: int = 0
+    proposal_calls: int = 0
 
 
 @dataclass
@@ -63,12 +64,19 @@ class Governor:
             for key in Usage.__dataclass_fields__:
                 setattr(target, key, getattr(target, key) + getattr(usage, key))
 
-    def record_proposal_cost(self, *, tokens: int, cost: float) -> None:
-        if self.experiment.cost + cost > self.config.budget_cost_cap:
+    def reserve_proposal(self, *, projected_tokens: int = 0, projected_cost: float = 0.0) -> None:
+        """Gate a proposal before its model client can be called."""
+        if projected_tokens < 0 or projected_cost < 0:
+            raise ValueError("projected proposal usage cannot be negative")
+        if self.experiment.cost + projected_cost > self.config.budget_cost_cap:
             self.stopped_reason = "experiment_cost_budget"
             raise GateRejected(self.stopped_reason)
+
+    def record_proposal_cost(self, *, tokens: int, cost: float, calls: int = 1) -> None:
+        self.reserve_proposal(projected_tokens=tokens, projected_cost=cost)
         self.experiment.tokens += tokens
         self.experiment.cost += cost
+        self.experiment.proposal_calls += calls
 
     def record_constitutional_violations(self, count: int = 1) -> None:
         self.constitutional_violations += count

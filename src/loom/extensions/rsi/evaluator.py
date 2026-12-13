@@ -108,7 +108,9 @@ class CascadeEvaluator:
             allowed_node_types=self.allowed_node_types,
             allowed_tools={tool.name for tool in self.suite.allowed_tools()},
             sealed_markers=self.sealed_markers,
-            known_candidate_ids=self.archive.candidate_ids(),
+            # A valid proposal is archived before evaluation; reject other duplicates,
+            # not the candidate's own auditable proposal row.
+            known_candidate_ids=self.archive.candidate_ids() - {candidate.candidate_id},
         )
         if result.constitutional_violations:
             self.governor.record_constitutional_violations(result.constitutional_violations)

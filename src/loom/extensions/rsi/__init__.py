@@ -6,6 +6,13 @@ from .config import ExperimentConfig, RunBudget
 from .evaluator import CascadeEvaluator
 from .experiment import EvolutionExperiment
 from .genotype import Candidate
+from .proposer import (
+    ProposalEngine,
+    ScriptedModel,
+    propose_crossover,
+    propose_random,
+    propose_reflective,
+)
 from .report import ExperimentReport
 
 
@@ -25,5 +32,6 @@ def register(registry: ExtensionRegistry):
 
 __all__ = [
     "Archive", "Candidate", "CascadeEvaluator", "EvolutionExperiment", "ExperimentConfig", "ExperimentReport",
-    "RunBudget", "register",
+    "ProposalEngine", "RunBudget", "ScriptedModel", "propose_crossover", "propose_random",
+    "propose_reflective", "register",
 ]

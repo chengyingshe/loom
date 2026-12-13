@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS candidates(
  row_id INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, experiment_id TEXT NOT NULL,
  parent_ids_json TEXT NOT NULL, patch_json TEXT NOT NULL, rationale TEXT NOT NULL,
  proposer TEXT NOT NULL, spec_json TEXT NOT NULL, harness_json TEXT NOT NULL,
- generation INTEGER NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL);
+ generation INTEGER NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL,
+ proposal_mode TEXT, rejection_reason TEXT, proposal_tokens INTEGER, proposal_cost REAL);
 CREATE INDEX IF NOT EXISTS candidates_id ON candidates(id);
 CREATE TABLE IF NOT EXISTS evaluations(
  id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL, split TEXT NOT NULL,
@@ -32,6 +33,11 @@ CREATE TABLE IF NOT EXISTS evaluations(
 CREATE TABLE IF NOT EXISTS promotions(
  id INTEGER PRIMARY KEY AUTOINCREMENT, candidate_id TEXT NOT NULL, decided_by TEXT NOT NULL,
  decision TEXT NOT NULL, note TEXT NOT NULL, decided_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS proposals(
+ id INTEGER PRIMARY KEY AUTOINCREMENT, experiment_id TEXT NOT NULL, mode TEXT NOT NULL,
+ parent_ids_json TEXT NOT NULL, patch_json TEXT NOT NULL, proposer TEXT NOT NULL,
+ rationale TEXT NOT NULL, created_at TEXT NOT NULL, status TEXT NOT NULL,
+ rejection_reason TEXT, tokens INTEGER NOT NULL, cost REAL NOT NULL);
 """
 
 
@@ -102,16 +108,20 @@ class Archive:
                 (_now(), status, experiment_id),
             )
 
-    def record_candidate(self, experiment_id: str, candidate: Candidate, status: str = "proposed") -> None:
+    def record_candidate(self, experiment_id: str, candidate: Candidate, status: str = "proposed",
+                         *, proposal_mode: str | None = None, rejection_reason: str | None = None,
+                         proposal_tokens: int | None = None, proposal_cost: float | None = None) -> None:
         patch = [op.model_dump(mode="json") for op in candidate.patch]
         with self.connect() as connection:
             connection.execute(
                 """INSERT INTO candidates(id,experiment_id,parent_ids_json,patch_json,rationale,proposer,
-                spec_json,harness_json,generation,created_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                spec_json,harness_json,generation,created_at,status,proposal_mode,rejection_reason,
+                proposal_tokens,proposal_cost) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (candidate.candidate_id, experiment_id, _json(candidate.parent_ids), _json(patch),
                  candidate.rationale, candidate.proposer,
                  candidate.spec.model_dump_json(by_alias=True), _json(candidate.harness),
-                 candidate.generation, _now(), status),
+                 candidate.generation, _now(), status, proposal_mode, rejection_reason,
+                 proposal_tokens, proposal_cost),
             )
 
     def record_status(self, experiment_id: str, candidate: Candidate, status: str) -> None:
@@ -161,6 +171,36 @@ class Archive:
                 return False
         return True
 
+    def record_proposal(self, experiment_id: str, *, mode: str, parent_ids: tuple[str, ...],
+                        patch: list[dict[str, Any]], proposer: str, rationale: str,
+                        created_at: str, status: str, rejection_reason: str | None = None,
+                        tokens: int = 0, cost: float = 0.0) -> None:
+        with self.connect() as connection:
+            connection.execute(
+                """INSERT INTO proposals(experiment_id,mode,parent_ids_json,patch_json,proposer,
+                rationale,created_at,status,rejection_reason,tokens,cost) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (experiment_id, mode, _json(parent_ids), _json(patch), proposer, rationale,
+                 created_at, status, rejection_reason, tokens, cost),
+            )
+
+    def proposal_stats(self) -> dict[str, dict[str, Any]]:
+        result: dict[str, dict[str, Any]] = {}
+        with self.connect() as connection:
+            rows = connection.execute(
+                "SELECT mode,status,rejection_reason,COUNT(*) AS count FROM proposals GROUP BY mode,status,rejection_reason"
+            ).fetchall()
+        for row in rows:
+            item = result.setdefault(row["mode"], {"proposed": 0, "valid": 0, "rejected": 0, "reasons": {}})
+            count = row["count"]
+            item["proposed"] += count
+            if row["status"] == "valid":
+                item["valid"] += count
+            else:
+                item["rejected"] += count
+                reason = row["rejection_reason"] or "unknown"
+                item["reasons"][reason] = item["reasons"].get(reason, 0) + count
+        return result
+
     def decide_promotion(self, candidate_id: str, *, decided_by: str, approved: bool, note: str = "") -> None:
         if not decided_by.strip():
             raise ValueError("an identified human approver is required")
@@ -171,7 +211,7 @@ class Archive:
             )
 
     def rows(self, table: str) -> list[dict[str, Any]]:
-        if table not in {"experiments", "candidates", "evaluations", "promotions"}:
+        if table not in {"experiments", "candidates", "evaluations", "promotions", "proposals"}:
             raise ValueError("unknown table")
         with self.connect() as connection:
             return [dict(row) for row in connection.execute(f"SELECT * FROM {table}")]
