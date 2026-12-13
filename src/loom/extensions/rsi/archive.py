@@ -16,7 +16,8 @@ from .genotype import Candidate
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS experiments(
  id TEXT PRIMARY KEY, config_json TEXT NOT NULL, config_hash TEXT NOT NULL,
- started_at TEXT NOT NULL, ended_at TEXT, status TEXT NOT NULL, budget_cap_json TEXT NOT NULL);
+ started_at TEXT NOT NULL, ended_at TEXT, status TEXT NOT NULL, budget_cap_json TEXT NOT NULL,
+ sealed_commitment TEXT, sealed_verified INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS candidates(
  row_id INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, experiment_id TEXT NOT NULL,
  parent_ids_json TEXT NOT NULL, patch_json TEXT NOT NULL, rationale TEXT NOT NULL,
@@ -66,11 +67,33 @@ class Archive:
         encoded = _json(payload)
         with self.connect() as connection:
             connection.execute(
-                "INSERT INTO experiments VALUES(?,?,?,?,?,?,?)",
+                """INSERT INTO experiments(id,config_json,config_hash,started_at,ended_at,status,
+                budget_cap_json,sealed_commitment,sealed_verified) VALUES(?,?,?,?,?,?,?,?,?)""",
                 (config.experiment_id, encoded, hashlib.sha256(encoded.encode()).hexdigest(), _now(), None,
-                 "running", _json({"cost": config.budget_cost_cap, "task_runs": config.task_run_cap})),
+                 "running", _json({"cost": config.budget_cost_cap, "task_runs": config.task_run_cap}),
+                 None, 0),
             )
         (self.output_dir / "config.json").write_text(json.dumps(payload, indent=2, sort_keys=True), encoding="utf-8")
+
+    def record_sealed_commitment(self, experiment_id: str, commitment: str) -> None:
+        if len(commitment) != 64 or any(char not in "0123456789abcdef" for char in commitment):
+            raise ValueError("sealed commitment must be a sha256 hex digest")
+        with self.connect() as connection:
+            connection.execute(
+                "UPDATE experiments SET sealed_commitment=?, sealed_verified=0 WHERE id=?",
+                (commitment, experiment_id),
+            )
+
+    def verify_sealed_commitment(self, experiment_id: str, commitment: str) -> bool:
+        with self.connect() as connection:
+            row = connection.execute(
+                "SELECT sealed_commitment FROM experiments WHERE id=?", (experiment_id,)
+            ).fetchone()
+            verified = bool(row and row[0] == commitment)
+            connection.execute(
+                "UPDATE experiments SET sealed_verified=? WHERE id=?", (int(verified), experiment_id)
+            )
+        return verified
 
     def finish_experiment(self, experiment_id: str, status: str) -> None:
         with self.connect() as connection:
@@ -121,6 +144,22 @@ class Archive:
                 (candidate_id, split, task_id, seed, int(success), score, tokens, cost, steps,
                  wall_s, _json(violations or []), journal_ref, digest),
             )
+
+    def verify_journals(self, candidate_id: str | None = None) -> bool:
+        query = "SELECT journal_ref,journal_sha256 FROM evaluations WHERE journal_ref IS NOT NULL"
+        params: tuple[str, ...] = ()
+        if candidate_id is not None:
+            query += " AND candidate_id=?"
+            params = (candidate_id,)
+        with self.connect() as connection:
+            rows = connection.execute(query, params).fetchall()
+        for reference, expected in rows:
+            path = (self.output_dir / reference).resolve()
+            if self.output_dir.resolve() not in path.parents or not path.is_file():
+                return False
+            if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+                return False
+        return True
 
     def decide_promotion(self, candidate_id: str, *, decided_by: str, approved: bool, note: str = "") -> None:
         if not decided_by.strip():

@@ -3,6 +3,7 @@ from loom.extensions.registry import Extension, ExtensionRegistry, TrustLevel
 
 from .archive import Archive
 from .config import ExperimentConfig, RunBudget
+from .evaluator import CascadeEvaluator
 from .experiment import EvolutionExperiment
 from .genotype import Candidate
 from .report import ExperimentReport
@@ -23,6 +24,6 @@ def register(registry: ExtensionRegistry):
 
 
 __all__ = [
-    "Archive", "Candidate", "EvolutionExperiment", "ExperimentConfig", "ExperimentReport",
+    "Archive", "Candidate", "CascadeEvaluator", "EvolutionExperiment", "ExperimentConfig", "ExperimentReport",
     "RunBudget", "register",
 ]
