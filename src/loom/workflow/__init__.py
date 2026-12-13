@@ -1,5 +1,6 @@
 from .budget import BudgetExceeded, BudgetLedger
-from .builder import Workflow, agent, fetch, gate, human, join, llm, parallel, publish, search
+from .builder import (Workflow, agent, branch, fetch, gate, human, join, llm,
+                      loop, parallel, publish, rule, search, skill, subworkflow)
 from .canonical import canonical_dict, canonical_json, migrate, register_migration, spec_hash
 from .checkpoint import (
            CheckpointStore,
@@ -40,6 +41,7 @@ __all__ = [
            "WorkflowResult",
            "WorkflowSpec",
            "agent",
+           "branch",
            "build_state",
            "canonical_dict",
            "canonical_json",
@@ -49,11 +51,15 @@ __all__ = [
            "human",
            "join",
            "llm",
+           "loop",
            "migrate",
            "parallel",
            "publish",
            "register_migration",
+           "rule",
            "search",
+           "skill",
            "spec_hash",
+           "subworkflow",
            "validate",
 ]

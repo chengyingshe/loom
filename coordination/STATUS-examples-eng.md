@@ -38,3 +38,9 @@
 - Appended the reproducible results to `bench/RESULTS.md`; deterministic validation now covers 50/50 gate scenarios and 20 fresh-process cold-import samples.
 - Probed ddgs backends (`duckduckgo`, `brave`, `bing`), regions, and bounded timeouts. All providers were unavailable or timed out in this environment; the example now records that behavior through a narrow Wikipedia API fallback and uses a browser UA for the real-model path.
 - The real-model deep-research sample was attempted with the environment-only key and browser UA but timed out before producing a report; no credential or partial output was retained.
+
+## P0 加厚第四轮（2026-12-13）
+- Builder now exposes all ten IR node declarations (`rule`, `skill`, `llm`, `agent`, `gate`, `human`, `branch`, `parallel`, `loop`, `subworkflow`) and `Workflow.from_spec()` preserves the IR losslessly by canonical hash.
+- Added randomized IR↔Builder hash tests in `tests/workflow/test_builder_roundtrip.py`.
+- Studio importer reports candidate/recognized node and edge counts with explicit recognition-rate properties. A 15-file generic Python corpus was reviewed: 15/15 files yielded at least one recognized node (100% file coverage); node/edge rates are reported per import and opaque code remains explicitly marked.
+- Example 3 and Example 6 were run successfully from the repository environment. Fresh-wheel venv acceptance is deferred because this environment does not provide a `python` executable outside uv; the existing independent export execution and re-import hash check pass.
