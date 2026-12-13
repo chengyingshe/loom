@@ -28,7 +28,7 @@
 | WF-6 静态校验 | 已实现（范围内） | `tests/workflow/test_p0_wf6_wf3.py::test_static_contracts_are_machine_readable` | 20 个参数化非法 spec 断言覆盖稳定 error code，另有 state/reducer/ValueRef/artifact/frame 契约测试；结构、可达性、环、边形态、表达式、注册表、预算边界均可独立校验。 |
 | WF-7 Checkpoint 与恢复 | 部分 | `tests/workflow/test_runner.py::test_checkpoint_crash_resume_does_not_repeat_completed_node`; `test_human_pause_resumes_across_runner_instances`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_pause_token_rejects_tampering`; `test_release_returns_reserved_budget_after_crash` | 节点 checkpoint/human 恢复、canonical hash 变更拒绝、HMAC 暂停 token 篡改拒绝与崩溃后预算预留释放有证据；完整写工具崩溃矩阵仍待补。 |
 | WF-8 预算贯穿 | 部分 | `tests/workflow/test_runner.py::test_budget_excess_is_structured_stop`; `tests/workflow/test_p0_wf5_wf7_wf8.py::test_child_budget_is_isolated_and_rolls_up_actual_usage`; `test_release_returns_reserved_budget_after_crash` | 全局预留、子预算隔离、实际 usage 向上汇总、未用额度退还、崩溃/取消释放预留和结构化超限均有契约证据；跨 checkpoint 续跑结算仍待补。 |
-| WF-9 Builder API | 部分 | `tests/workflow/test_spec.py`; `tests/workflow/test_runner.py::test_registered_llm_agent_and_skill_execute` | Builder、代码导出和 canonical hash 基础存在；完整 IR↔Builder 往返无损及所有节点声明覆盖不足。 |
+| WF-9 Builder API | 已实现（范围内） | `tests/workflow/test_builder_roundtrip.py::test_builder_declares_all_ten_node_types`; `test_ir_builder_roundtrip_preserves_canonical_hash_for_random_specs`; `tests/studio/test_importer.py::test_export_import_round_trip_preserves_spec_hash` | Builder 覆盖 rule/skill/llm/agent/gate/human/branch/parallel/loop/subworkflow 十种节点；`Workflow.from_spec()` 保留完整 IR，随机 spec 往返 canonical hash 一致。Studio 导入器提供节点/边识别率；15 个通用 Python 文件语料的文件覆盖率为 100%，逐文件报告仍需结合候选计数解读。Example 3/6 仓内独立运行通过；全新 wheel venv 验收受环境缺少 `python` 可执行文件阻塞，已如实记录。 |
 
 ## P0 出口核对
 

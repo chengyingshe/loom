@@ -46,6 +46,10 @@ def _node(kind: str, node_id: str, **config: Any) -> NodeBase:
     return NodeBase(id=node_id, type=kind, config=config)
 
 
+# Each declaration returns a small descriptor so it can be used with ``node``.
+# Keeping the descriptors deliberately boring makes the fluent API serialisable.
+def rule(**kw): return ("rule", kw)
+def skill(**kw): return ("skill", kw)
 def llm(**kw): return ("llm", kw)
 def agent(node_id, **kw): return _node("agent", node_id, **kw)
 def search(node_id, **kw): return _node("skill", node_id, tool=getattr(kw.get("tool", "search"), "__name__", kw.get("tool", "search")))
@@ -53,8 +57,11 @@ def fetch(node_id, **kw): return _node("skill", node_id, tool=getattr(kw.get("to
 def publish(**kw): return ("skill", {"tool": "publish", **kw})
 def human(**kw): return ("human", kw)
 def gate(**kw): return ("gate", kw)
+def branch(**kw): return ("branch", kw)
 def parallel(node_id, **kw): return ("parallel", {"_id": node_id, **kw})
-def join(node_id): return ("parallel", {"_join": node_id, "join": "all"})
+def join(node_id, **kw): return ("parallel", {"_join": node_id, "join": kw.pop("join", "all"), **kw})
+def loop(**kw): return ("loop", kw)
+def subworkflow(**kw): return ("subworkflow", kw)
 
 
 class Workflow:
@@ -64,6 +71,19 @@ class Workflow:
         self._inputs, self._state, self._nodes, self._edges = {}, {}, [], []
         self._parallel_branches: dict[str, list[str]] = {}
         self._budget = None
+        self._source_spec: WorkflowSpec | None = None
+
+    @classmethod
+    def from_spec(cls, spec: WorkflowSpec) -> "Workflow":
+        """Wrap an IR without normalising or dropping any node declaration.
+
+        This is the lossless half of the IR ↔ Builder bridge.  A spec imported
+        from JSON, Studio, or a checkpoint can therefore be edited through the
+        same API and compared by canonical hash before it is executed.
+        """
+        workflow = cls(spec.name)
+        workflow._source_spec = spec.model_copy(deep=True)
+        return workflow
 
     def inputs(self, **fields):
         self._inputs.update({k: FieldSpec(type=_type_name(v)) for k, v in fields.items()})
@@ -83,7 +103,10 @@ class Workflow:
 
     def node(self, node, value=None, branches=None):
         if isinstance(node, str):
-            if isinstance(value, tuple):
+            if isinstance(value, NodeBase):
+                item = value.model_copy(deep=True)
+                item.id = node
+            elif isinstance(value, tuple):
                 kind, config = value
                 config = dict(config)
                 config.pop("_id", None)
@@ -136,6 +159,8 @@ class Workflow:
 
     @property
     def spec(self):
+        if self._source_spec is not None:
+            return self._source_spec.model_copy(deep=True)
         self.build()
         return WorkflowSpec(name=self._name, description=self._description, inputs=self._inputs, state=self._state, nodes=self._nodes, edges=self._edges, entry=self._nodes[0].id, budget=self._budget)
 

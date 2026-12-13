@@ -29,6 +29,18 @@ class ImportReport:
     recognized: list[str] = field(default_factory=list)
     opaque: list[str] = field(default_factory=list)
     confirmations: list[str] = field(default_factory=list)
+    candidate_nodes: int = 0
+    recognized_nodes: int = 0
+    candidate_edges: int = 0
+    recognized_edges: int = 0
+
+    @property
+    def node_recognition_rate(self) -> float:
+        return self.recognized_nodes / self.candidate_nodes if self.candidate_nodes else 1.0
+
+    @property
+    def edge_recognition_rate(self) -> float:
+        return self.recognized_edges / self.candidate_edges if self.candidate_edges else 1.0
 
     @property
     def warnings(self) -> list[ImportFinding]:
@@ -193,9 +205,11 @@ class StudioImporter:
         self._add_node(NodeBase(id=node_id, type=kind, config=config), "Builder node")
 
     def _builder_edge(self, call: ast.Call) -> None:
+        self.report.candidate_edges += 1
         values = [_literal(arg) for arg in call.args]
         if len(values) >= 2:
             self._edges.append(EdgeSpec(source=str(values[0]), target=str(values[1])))
+            self.report.recognized_edges += 1
             self.report.recognized.append("edge declaration")
 
     def _import_patterns(self, tree: ast.Module) -> None:
@@ -240,10 +254,12 @@ class StudioImporter:
         self.report.add("warning", message, node_id, getattr(node, "lineno", None))
 
     def _add_node(self, node: NodeBase, reason: str) -> None:
+        self.report.candidate_nodes += 1
         if node.id in self._seen_ids:
             node.id = f"{node.id}_{len(self._nodes)+1}"
         self._seen_ids.add(node.id)
         self._nodes.append(node)
+        self.report.recognized_nodes += 1
         self.report.recognized.append(f"{reason}: {node.id}")
 
     def _connect_linear(self) -> None:
