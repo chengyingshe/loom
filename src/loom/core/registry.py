@@ -16,4 +16,5 @@ class ToolRegistry:
         except KeyError: raise KeyError(f"tool not allowlisted: {name}") from None
 
     def schemas(self) -> list[dict]:
-        return [{"name": t.name, "description": t.description, "parameters": t.schema} for t in self._tools.values()]
+        return [{"name": t.name, "description": t.description, "parameters": t.schema,
+                 "concurrency": t.concurrency} for t in self._tools.values()]

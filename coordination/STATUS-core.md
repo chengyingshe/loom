@@ -24,7 +24,7 @@ P0 completeness audit and hardening on `lane/core`.
 - Plain `python3 examples/01..03` was also attempted but fails outside the project environment with `ModuleNotFoundError: loom`; `uv run python` is the authoritative project-environment run.
 
 ## Remaining P0 gaps
-- Core prepare finalization, full journal/fork/signatures, AG-UI mapping, and real provider streaming evidence remain partial or unimplemented; steering/follow-up queues, read-parallel/write-serial barriers, journal recovery, and structured-output retries are now covered.
+- Core live-rerun comparison and unfinished-write human confirmation matrix remain partial; prepare hooks, concurrency enforcement, signed/expiring resume tokens, and structured replan events are now covered.
 - Workflow's full 17-check validator, strict dataflow/ValueRef/reducer/frame semantics, gate retry/timeout/cancellation, and budget allocation/aggregation remain partial.
 
 ## Scope note

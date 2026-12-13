@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import hmac
 import json
-import secrets
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -21,7 +20,7 @@ from .types import Action, StopReason
 class CoreJournal:
     """Append-only journal for intents, outcomes, branches, and approvals."""
     events: list[dict[str, Any]] = field(default_factory=list)
-    secret: bytes = field(default_factory=lambda: secrets.token_bytes(32), repr=False)
+    secret: bytes = field(default_factory=lambda: b"loom-core-resume-v1", repr=False)
 
     def append(self, kind: str, **data):
         event = {"seq": len(self.events), "kind": kind, **data}
@@ -48,12 +47,22 @@ class CoreJournal:
     def verify(self, payload: str, signature: str) -> bool:
         return hmac.compare_digest(self.sign(payload), signature)
 
-    def verify_token(self, token: str) -> bool:
+    def verify_token(self, token: str, *, now: float | None = None, max_age_s: float | None = None) -> bool:
         try:
             payload, signature = token.rsplit(".", 1)
         except ValueError:
             return False
-        return self.verify(payload, signature)
+        if not self.verify(payload, signature):
+            return False
+        if max_age_s is not None:
+            try:
+                issued = float(payload.rsplit(":", 1)[1])
+            except (ValueError, IndexError):
+                return False
+            import time
+            if (time.time() if now is None else now) - issued > max_age_s:
+                return False
+        return True
 
     def intent(self, call_id: str, name: str, args: dict[str, Any], side_effect: str):
         return self.append("tool_intent", call_id=call_id, name=name, args=args, side_effect=side_effect)
@@ -69,7 +78,7 @@ class CoreJournal:
 
     @classmethod
     def restore(cls, events: list[dict[str, Any]], *, secret: bytes | None = None):
-        return cls([dict(event) for event in events], secret=secret or secrets.token_bytes(32))
+        return cls([dict(event) for event in events], secret=secret or b"loom-core-resume-v1")
 
     def pending_approvals(self):
         return [event for event in self.events if event["kind"] == "approval_pending"]
@@ -98,13 +107,14 @@ class AgentLoop:
     def __init__(self, model: Model, registry: ToolRegistry, *, policy: Policy | None = None,
                  ledger: UsageLedger | None = None, context: RunContext | None = None,
                  middleware: MiddlewareStack | None = None, journal: CoreJournal | None = None,
-                 output_validator=None, output_retries: int = 2):
+                 output_validator=None, output_retries: int = 2, prepare=None):
         self.model, self.registry = model, registry
         self.policy, self.ledger = policy or Policy(), ledger or UsageLedger(__import__('loom').Budget()),
         self.context, self.middleware = context or RunContext(), middleware or MiddlewareStack()
         self.journal = journal or CoreJournal()
         self.output_validator = output_validator
         self.output_retries = output_retries
+        self.prepare = prepare
         self.messages: list[dict[str, Any]] = []
         self._pending: dict[str, list[DeferredToolRequest]] = {}
         self._turn = 0
@@ -138,6 +148,9 @@ class AgentLoop:
         return result
 
     async def resume(self, token: str, *, approve: bool, reason: str = "") -> LoopResult | DeferredToolRequests:
+        if not self._verify_pause_token(token):
+            self.journal.append("replan", reason="invalid_or_expired_resume_token")
+            return self._stopped(StopReason(code="resume_token_invalid", message="resume token invalid or expired"))
         pending = self._pending.pop(token, None)
         if pending is None:
             record = next((event for event in self.journal.pending_approvals() if event.get("token") == token), None)
@@ -150,6 +163,7 @@ class AgentLoop:
                 pending.append(DeferredToolRequest(tool.name, args, Action(kind="tool", name=tool.name, args={**args, "side_effect": tool.side_effect})))
         try:
             if not approve:
+                self.journal.append("replan", reason=reason or "approval_rejected", requests=[item.name for item in pending])
                 self.messages.extend({"role": "tool", "content": f"rejected: {reason}"} for _ in pending)
             else:
                 for item in pending:
@@ -186,7 +200,17 @@ class AgentLoop:
             while not self._steering.empty():
                 self.messages.append({"role": "user", "content": await self._steering.get()})
             self.ledger.reserve_step()
-            request = ModelRequest(self.messages, self.registry.schemas())
+            if self.prepare is not None:
+                prepared = self.prepare(self.messages, self.registry.schemas(), terminal=False)
+                if hasattr(prepared, "__await__"):
+                    prepared = await prepared
+                if prepared is not None:
+                    self.messages, schemas = prepared
+                else:
+                    schemas = self.registry.schemas()
+            else:
+                schemas = self.registry.schemas()
+            request = ModelRequest(self.messages, schemas)
             await self.middleware.before_model(self.context, request)
             async def complete(req):
                 return [event async for event in self.model.complete(req)]
@@ -217,7 +241,8 @@ class AgentLoop:
                     item = DeferredToolRequest(tool.name, args, action)
                     (pending if decision == "require_approval" else immediate).append(item)
                 if pending:
-                    token = self.context.make_id(); self._pending[token] = pending
+                    token = self._issue_pause_token()
+                    self._pending[token] = pending
                     self.journal.append("approval_pending", token=token, requests=[{"name": x.name, "validated_args": x.validated_args} for x in pending])
                     for item in pending:
                         self.context.emit("tool", "approval_required", name=item.name, validated_args=item.validated_args)
@@ -286,7 +311,20 @@ class AgentLoop:
                 self.ledger.finish_tool(item.name)
         reads = [item for item in items if item.action.args.get("side_effect") == "read"]
         writes = [item for item in items if item.action.args.get("side_effect") != "read"]
-        results = list(await asyncio.gather(*(one(item) for item in reads)))
-        for item in writes:
+        parallel = [item for item in reads if self.registry.get(item.name).concurrency == "parallel"]
+        serial = [item for item in reads if self.registry.get(item.name).concurrency != "parallel"]
+        results = list(await asyncio.gather(*(one(item) for item in parallel)))
+        for item in serial + writes:
             results.append(await one(item))
         return results
+
+    def _issue_pause_token(self) -> str:
+        import time
+        payload = f"approval:{self.context.make_id()}:{time.time()}"
+        return self.journal.issue_token(payload)
+
+    def _verify_pause_token(self, token: str) -> bool:
+        if not self.journal.verify_token(token, max_age_s=3600):
+            return False
+        record = next((event for event in self.journal.pending_approvals() if event.get("token") == token), None)
+        return record is not None or token in self._pending
