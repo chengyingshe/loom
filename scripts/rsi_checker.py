@@ -40,7 +40,7 @@ def _ensure_image() -> str:
     for name, data in files.items():
         digest.update(name.encode() + hashlib.sha256(data).digest())
     tag = 'loom-rsi-checker:' + digest.hexdigest()[:24]
-    probe = subprocess.run(['docker', 'image', 'inspect', tag], capture_output=True, timeout=15)
+    probe = subprocess.run(['docker', 'image', 'inspect', tag], check=False, capture_output=True, timeout=15)
     if probe.returncode:
         with tempfile.TemporaryDirectory(prefix='loom-rsi-docker-') as directory:
             for name, data in files.items():
