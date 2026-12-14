@@ -76,7 +76,7 @@ class Ledger:
                     return complete[key]["result"]
                 if client is None:
                     raise LedgerError("missing checkpoint")
-                upper = len(prompt.encode()) + 64
+                upper = max(1, len(prompt.encode()) // 4) + 64
                 reserve = (upper * 20 + max_tokens * 120) / 1e6
                 if (
                     max_tokens < 1
