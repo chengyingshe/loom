@@ -66,7 +66,7 @@ def test_repair_fixture_varies_by_seed_and_task():
     signatures = set()
     for task_index in range(4):
         for seed in range(4):
-            source, visible, hidden = _repair_variant(task_index, seed)
+            source, visible, hidden, _entry = _repair_variant(task_index, seed)
             signatures.add(source.splitlines()[0])
             assert len(visible) == 3 and len(hidden) >= 10
     assert len(signatures) >= 4
@@ -76,10 +76,10 @@ def test_extraction_has_computed_missing_and_distractor():
     item = next(t for t in BuiltinSuiteV1().tasks("dev") if t.category == "extraction")
     payload = item.build_input(7)
     expected = item.expected(7)
-    assert len(expected) == 9
+    assert len(expected) == 16
     assert expected["person.phone"] is None and expected["person.email"] is None
     assert expected["order.weight_lb"] == round(expected["order.weight_kg"] * 2.20462, 2)
-    assert isinstance(expected["order.total_cny"], int) and expected["order.total_cny"] > 0
+    assert isinstance(expected["order.total_cny"], (int, float)) and expected["order.total_cny"] > 0
     assert "Target=" not in payload["text"]
 
 

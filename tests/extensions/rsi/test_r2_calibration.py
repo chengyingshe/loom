@@ -108,9 +108,9 @@ def test_evaluate_repair_runs_sandbox(suite):
 """
 
     def fake_complete(prompt, *, system=None, max_tokens=500):
-        return json.dumps({"seed": 2, "patch": patch})
+        return json.dumps({"seed": 3, "patch": patch})
 
-    row = evaluate_task(item, 2, "prompt", fake_complete, DifficultyKnobs())
+    row = evaluate_task(item, 3, "prompt", fake_complete, DifficultyKnobs())
     if row["errors"] == ["repair:sandbox:unshare_unavailable"]:
         pytest.skip("Linux only, verified separately in the checker container")
     assert row["score"] == 1

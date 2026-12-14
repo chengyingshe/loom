@@ -121,7 +121,7 @@ _BUGGY_TALLY = '''def tally(words):
 '''
 
 
-def _repair_variant(task_index: int, seed: int) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+def _repair_variant(task_index: int, seed: int) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], str]:
     rng = random.Random(f"loom-rsi-repair:{task_index}:{seed}")
     which = (task_index + seed) % 4
     if which == 0:
@@ -155,7 +155,8 @@ def _repair_variant(task_index: int, seed: int) -> tuple[str, list[dict[str, Any
             words = [rng.choice(["Alpha", "alpha", "BETA", "beta", "", "gamma"])
                      for _ in range(rng.randrange(0, 8))]
             cases.append({"args": [words], "expected": _fx_tally(words)})
-    return source, cases[:3], cases
+    entry = ("reconcile", "running_total", "top_k", "tally")[which]
+    return source, cases[:3], cases, entry
 
 
 @dataclass(frozen=True)
@@ -279,7 +280,7 @@ class BuiltinTask:
                                 "tier (retry transient errors), and calculate its discount."),
                     "rules": {"retry_transient": 1, "must_use_tools": True},
                     "available_tools": list(simulator.tool_names)}
-        source, visible, _ = self._repair_fixture(seed)
+        source, visible, _, _entry = self._repair_fixture(seed)
         return {"task": self.id, "seed": seed, "source": source, "visible_tests": visible,
                 "patch_format": "unified diff against solution.py", "max_patch_bytes": 16384,
                 "patch_header_example": "--- solution.py\n+++ solution.py\n@@ -1,2 +1,2 @@\n-old line\n+new line"}
@@ -303,8 +304,8 @@ class BuiltinTask:
         patch = output.get("patch") if isinstance(output, dict) else None
         if not isinstance(patch, str):
             return TaskResult(False, 0.0, ("repair:patch_required",))
-        _, _, hidden = self._repair_fixture(seed)
-        result = run_patch(self._repair_fixture(seed)[0], patch, hidden)
+        source, _, hidden, entry = self._repair_fixture(seed)
+        result = run_patch(source, patch, hidden, entry=entry)
         score = result.passed / result.total if result.total else 0.0
         errors = () if score == 1 else (("repair:sandbox:" + result.error,) if result.error else ("repair:hidden_tests",))
         return TaskResult(score == 1.0, score, errors)
@@ -318,43 +319,58 @@ class BuiltinTask:
 
     def _extraction_fixture(self, seed: int) -> tuple[dict[str, Any], dict[str, Any]]:
         rng = _rng(self.id, seed)
-        people = rng.sample(_NAMES, 4)
-        target = people[0]
-        old_city, city = rng.sample(_CITIES, 2)
+        people = rng.sample(_NAMES, 6)
+        target, others = people[0], people[1:]
+        cities = rng.sample(_CITIES, 4)
+        old_city, mid_city, city = cities[0], cities[1], cities[2]
+        qty = rng.randrange(3, 13)
+        unit_price = rng.randrange(17, 97)
+        discount_pct = rng.choice([5, 10, 15, 20])
+        shipping = rng.choice([0, 8, 12, 20])
+        subtotal = qty * unit_price
+        total = round(subtotal * (100 - discount_pct) / 100 + shipping, 2)
         weight_kg = rng.randrange(45, 91)
-        joined = f"202{rng.randrange(0, 6)}-{rng.randrange(1, 13):02d}-{rng.randrange(1, 29):02d}"
+        joined_y, joined_m, joined_d = 2020 + rng.randrange(0, 5), rng.randrange(1, 13), rng.randrange(1, 29)
+        joined = f"{joined_y}-{joined_m:02d}-{joined_d:02d}"
         order = f"O-{rng.randrange(10000, 99999)}"
-        dcity = rng.choice([c for c in _CITIES if c not in (old_city, city)])
-        distractor_weight = rng.randrange(90, 180)
-        qty = rng.randrange(2, 9)
-        unit_price = rng.randrange(10, 60)
-        dorder = f"O-{rng.randrange(10000, 99999)}"
-        while dorder == order:
-            dorder = f"O-{rng.randrange(10000, 99999)}"
-        dphone = f"+86-1{rng.randrange(3000000000, 3999999999)}"
-        demail = f"{people[1].lower()}@example.com"
-        text = (
-            f"[2024-01-05] {target} registered; city {old_city}. "
-            f"[2024-02-10] {people[1]} lives in {dcity}; weight {distractor_weight} kg; "
-            f"phone {dphone}; email {demail}. "
-            f"[2024-03-01] {target} moved to {city}. "
-            f"[2024-03-15] {people[2]} weight {rng.randrange(50, 90)} kg. "
-            f"Order {order} was placed by {target}: {qty} units at {unit_price} CNY each, "
-            f"gross weight {weight_kg} kg. Order {dorder} belongs to {people[1]}. "
-            f"{target} joined on {joined}. No phone or email on file for {target}."
-        )
-        expected = {"person.name": target, "person.city": city, "person.phone": None,
-                    "person.email": None, "order.id": order, "order.weight_kg": weight_kg,
-                    "order.weight_lb": round(weight_kg * 2.20462, 2),
-                    "order.total_cny": qty * unit_price, "joined_date": joined}
+        notes = []
+        for i, person in enumerate(others):
+            notes.append(
+                f"[{2024}-{i + 1:02d}-{rng.randrange(1, 29):02d}] {person} lives in "
+                f"{rng.choice(_CITIES)}, phone +86-1{rng.randrange(3000000000, 3999999999)}, "
+                f"email {person.lower()}@example.com, weight {rng.randrange(45, 120)} kg, "
+                f"order O-{rng.randrange(10000, 99999)} for {rng.randrange(1, 9)} units.")
+        notes.append(f"[2024-02-01] {target} registered from {old_city}.")
+        notes.append(f"[2024-06-15] {target} relocated to {city} for work.")
+        notes.append(f"[2024-04-10] {target} was temporarily based in {mid_city}.")
+        notes.append(
+            f"Order {order}: buyer {target}, {qty} units at {unit_price} CNY each, "
+            f"{discount_pct}% member discount applied, shipping {shipping} CNY, "
+            f"gross weight {weight_kg} kg.")
+        notes.append(f"A second order by {target} was cancelled and refunded in full.")
+        notes.append(f"{target} joined on {joined}.")
+        rng.shuffle(notes)
+        text = " ".join(notes)
+        expected = {
+            "person.name": target, "person.city": city, "person.phone": None,
+            "person.email": None, "order.id": order, "order.qty": qty,
+            "order.unit_price_cny": unit_price, "order.subtotal_cny": subtotal,
+            "order.discount_pct": discount_pct, "order.shipping_cny": shipping,
+            "order.total_cny": total, "order.weight_kg": weight_kg,
+            "order.weight_lb": round(weight_kg * 2.20462, 2),
+            "order.weight_per_unit_kg": round(weight_kg / qty, 2),
+            "joined_date": joined, "joined_year": joined_y,
+        }
         payload = {"task": self.id, "seed": seed, "text": text,
                    "query": f"Extract the profile of the customer who placed order {order}.",
                    "rules": {"latest_timestamp_wins": True, "missing": None,
-                             "kg_to_lb": 2.20462, "total_cny": "qty * unit_price"},
+                             "kg_to_lb": 2.20462,
+                             "total_cny": "qty*unit_price*(100-discount_pct)/100+shipping, round 2dp",
+                             "weight_per_unit_kg": "weight_kg/qty, round 2dp"},
                    "schema": list(expected)}
         return payload, expected
 
-    def _repair_fixture(self, seed: int) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+    def _repair_fixture(self, seed: int) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], str]:
         task_index = sum(ord(char) for char in self.id) % 4
         return _repair_variant(task_index, seed)
 

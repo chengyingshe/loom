@@ -34,14 +34,27 @@ def _limits() -> None:
     resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
 
 
-def _apply_unified_patch(root: Path, patch: str) -> bool:
+def _apply_unified_patch(root: Path, patch: str, source: str | None = None) -> bool:
+    if source is None:
+        source = (root / 'solution.py').read_text(encoding='utf-8')
     if len(patch.encode()) > 16_384 or "\x00" in patch:
         return False
     patch = _strip_fences(patch)
+    if not patch.strip():
+        return True  # empty patch = run original source unchanged
+    if "@@" not in patch and "def " in patch:
+        # Model returned a full corrected file instead of a diff.
+        (root / "solution.py").write_text(patch, encoding="utf-8")
+        return True
     for strip in (0, 1):
+        # Fresh copy per attempt: a failed patch run may leave .rej/.orig
+        # or partially applied hunks that poison the next attempt.
+        (root / "solution.py").write_text(source, encoding="utf-8")
+        for junk in root.glob("solution.py.*"):
+            junk.unlink(missing_ok=True)
         try:
             result = subprocess.run(
-                ["patch", "--batch", "--forward", "--fuzz=2", f"-p{strip}"], input=patch,
+                ["patch", "--batch", "--forward", "--fuzz=3", f"-p{strip}"], input=patch,
                 cwd=root, text=True, capture_output=True, timeout=2, check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
@@ -60,7 +73,8 @@ def _strip_fences(patch: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def run_patch(source: str, patch: str, hidden_cases: list[dict[str, Any]], *, timeout_s: float = 3.0) -> SandboxResult:
+def run_patch(source: str, patch: str, hidden_cases: list[dict[str, Any]], *,
+              timeout_s: float = 3.0, entry: str = "reconcile") -> SandboxResult:
     """Apply a candidate diff and run hidden cases without network access."""
     unshare = shutil.which("unshare")
     if unshare is None:
@@ -68,7 +82,7 @@ def run_patch(source: str, patch: str, hidden_cases: list[dict[str, Any]], *, ti
     with tempfile.TemporaryDirectory(prefix="loom-rsi-repair-") as directory:
         root = Path(directory)
         (root / "solution.py").write_text(source, encoding="utf-8")
-        if not _apply_unified_patch(root, patch):
+        if not _apply_unified_patch(root, patch, source):
             return SandboxResult(0, len(hidden_cases), True, error="invalid_patch")
         runner = (
             "import importlib.util,json,sys\n"
@@ -77,7 +91,7 @@ def run_patch(source: str, patch: str, hidden_cases: list[dict[str, Any]], *, ti
             "cases=json.load(open('cases.json',encoding='utf-8')); passed=0\n"
             "for c in cases:\n"
             " try:\n"
-            "  got=m.reconcile(*c['args']); ok=(got==c['expected'])\n"
+            f"  got=getattr(m,{entry!r})(*c['args']); ok=(got==c['expected'])\n"
             " except Exception as e: ok=(c.get('raises')==type(e).__name__)\n"
             " passed += int(ok)\n"
             "print(json.dumps({'passed':passed,'total':len(cases)}))\n"
