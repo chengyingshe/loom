@@ -187,7 +187,7 @@ requires-dist = [
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.29" },
 ]
-provides-extras = ["openai", "studio", "dev"]
+provides-extras = ["openai", "studio", "rsi", "dev"]
 
 [[package]]
 name = "lxml"
