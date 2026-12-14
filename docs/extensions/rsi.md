@@ -87,6 +87,10 @@ The second-round R2 calibration used `gpt-5.6-sol` through the host-injected `SU
 
 The calibration failed the per-category gate because extraction was above 80% and code repair was below 20%. R3 freeze, R4 four-arm evaluation, and R5 release documentation were not run. The evidence remains in `evidence/rsi-r2/r1/` and the ledger is append-only. No sealed task, constitutional layer, or promotion gate was changed.
 
+### Post-fix probe
+
+The approved offline fixes changed patch normalization, public repair fixtures, extraction difficulty, and tool partial scoring. A bounded probe scheduled 60 public task-runs under the same `gpt-5.6-sol` protocol. Fifty-seven calls settled before three remaining tool tasks repeatedly hit the 120-second run gate. The probe ledger recorded 60 calls, 57 completed calls, 63,018 tokens, and ¥6.10312. The recovered 57 rows were extraction 20/20 successes, tool workflow 6/17 successes with mean score 0.4882, and code repair 0/20 successes. The probe stopped without entering full calibration, R3, or R4. Evidence is in `evidence/rsi-r2-probe/`.
+
 ### Non-goals and red lines
 
 RSI does not autonomously modify LOOM Core, policy, budgets, evaluators, journals, sealed tasks, or promotion gates. It does not self-deploy, self-promote, or turn on by importing a package. It is not a general autonomous optimizer, a production reliability claim, or a replacement for human review. Never expose sealed answers or credentials to a proposer; never weaken a hard gate to rescue a result; never alter the M4 sealed task set or its evidence; and never present a candidate list as an approval.
@@ -181,3 +185,7 @@ RSI 不会自主修改 LOOM Core、policy、预算、evaluator、journal、seale
 | 校准 task-run | 180/600 |
 
 失败原因是 extraction 高于 80%，code repair 低于 20%，所以未通过每类成功率门槛。R3 冻结、R4 四臂实验和 R5 收尾没有执行。证据保存在 `evidence/rsi-r2/r1/`，账本为追加式记录。sealed 任务、宪法层和晋升门禁均未修改。
+
+### 修复后小探针
+
+按批准的离线修复更新了 patch 规范化、公开 repair fixture、extraction 难度和 tool 部分计分。随后按同一 `gpt-5.6-sol` 口径安排了 60 个 public task-run。57 个调用成功结算，剩余 3 个工具任务反复触发 120 秒运行门禁。探针账本记录 60 calls、57 completed、63,018 tokens、¥6.10312。复原的 57 行中，extraction 为 20/20，tool workflow 为 6/17、平均分 0.4882，code repair 为 0/20。探针已停止，没有进入全量校准、R3 或 R4。证据在 `evidence/rsi-r2-probe/`。

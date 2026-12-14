@@ -131,6 +131,8 @@ def main():
         return dict(row, seed_index=seed_index, **meta)
 
     jobs = [(index, task) for index in range(4) for task in selected]
+    existing = {key for key, item in ledger._state()[2].items() if item.get("type") == "complete"}
+    jobs = [job for job in jobs if f"probe/{job[0]}/{job[1].id}" not in existing]
     rows = []
     failures = list(jobs)
     for _ in range(4):
