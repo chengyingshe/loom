@@ -21,12 +21,36 @@ class OpenAICompatibleModel:
         self.user_agent = user_agent
         self.transport = transport or self._http_transport
 
+    @classmethod
+    def from_env(cls) -> "OpenAICompatibleModel":
+        import os
+
+        return cls(
+            base_url=os.environ.get("LOOM_MODEL_BASE_URL", "https://api.openai.com/v1"),
+            api_key=os.environ.get("LOOM_MODEL_API_KEY") or os.environ.get("OPENAI_API_KEY"),
+            model=os.environ.get("LOOM_MODEL", "gpt-4o-mini"),
+        )
+
     async def complete(self, request: ModelRequest) -> AsyncIterator[ModelEvent]:
         if not self.api_key:
             raise ValueError("api_key is required for OpenAI-compatible model")
-        payload = {"model": self.model, "messages": request.messages}
+        # The core loop records tool outputs without provider call ids; strict
+        # Chat Completions endpoints reject role=tool without name/tool_call_id,
+        # so present those outputs as user-role tool results.
+        messages = [
+            m if m.get("role") != "tool" or m.get("tool_call_id") or m.get("name")
+            else {"role": "user",
+                  "content": "[tool result] " + str(m.get("content", ""))}
+            for m in request.messages
+        ]
+        payload = {"model": self.model, "messages": messages}
         if request.tools:
-            payload["tools"] = [{"type": "function", "function": {k: tool[k] for k in ("name", "description", "parameters") if k in tool}} for tool in request.tools]
+            payload["tools"] = [
+                {"type": "function",
+                 "function": {k: tool[k] for k in ("name", "description", "parameters")
+                              if k in tool}}
+                for tool in request.tools
+            ]
         response = self.transport(self.base_url + "/chat/completions", payload, self.api_key)
         if inspect.isawaitable(response):
             response = await response
