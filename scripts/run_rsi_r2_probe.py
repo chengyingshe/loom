@@ -10,7 +10,7 @@ from pathlib import Path
 
 from rsi_checker import check_repair
 
-from loom.extensions.rsi.calibration import DifficultyKnobs, evaluate_task, summarize
+from loom.extensions.rsi.calibration import DifficultyKnobs, evaluate_task, run_tool_plan, summarize
 from loom.extensions.rsi.ledger import Ledger
 from loom.extensions.rsi.real_client import Sub2APIClient, load_sub2api_key
 from loom.extensions.rsi.suites import BuiltinSuiteV1
@@ -20,7 +20,54 @@ MODEL = "gpt-5.6-sol"
 SEEDS = (1701, 1702, 1703, 1704)
 
 
+def recover():
+    """Recompute completed rows from cached ledger replies without network calls."""
+    suite = BuiltinSuiteV1()
+    selected = []
+    for category in ("extraction", "tool_workflow", "code_repair"):
+        pool = [t for split in ("dev", "validation") for t in suite.tasks(split) if t.category == category]
+        selected.extend(pool[:5])
+    ledger = Ledger(ROOT, calls=60, cost=10, group_calls=60)
+    rows = []
+    latest = {}
+    for line in (ROOT / "ledger.jsonl").read_text().splitlines():
+        item = json.loads(line)
+        if item["type"] == "complete":
+            latest[item["key"]] = item
+    for seed_index, task in [(i, t) for i in range(4) for t in selected]:
+        item = latest.get(f"probe/{seed_index}/{task.id}")
+        if item is None:
+            continue
+        text = item["result"]["text"]
+        try:
+            output, _ = json.JSONDecoder().raw_decode(text)
+        except json.JSONDecodeError:
+            continue
+        seed = SEEDS[seed_index]
+        if task.category == "tool_workflow":
+            checked = task.check(run_tool_plan(task, seed, output, max_steps=8))
+        elif task.category == "code_repair":
+            checked = check_repair(task, seed, output)
+        else:
+            checked = task.check(output)
+        rows.append({"task": task.id, "split": task.split, "category": task.category,
+                     "seed": seed, "success": checked.success, "score": checked.score,
+                     "errors": list(checked.error_categories), "seed_index": seed_index,
+                     "cost": item["result"]["cost"], "tokens": item["result"]["tokens"]})
+    rows.sort(key=lambda r: (r["seed_index"], r["task"]))
+    summary = summarize(rows)
+    summary["probe_cost"] = ledger.totals()["cost"]
+    summary["probe_ledger"] = ledger.totals()
+    summary["prior_calibration"] = {"task_runs": 180, "cost": 22.06996}
+    (ROOT / "rows.json").write_text(json.dumps(rows, indent=2, ensure_ascii=False) + "\n")
+    (ROOT / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    print(json.dumps(summary, indent=2))
+
+
 def main():
+    if "--recover" in os.sys.argv:
+        recover()
+        return
     if not os.environ.get("SUB2API_KEY"):
         raise SystemExit("SUB2API_KEY unavailable")
     client = Sub2APIClient(
@@ -60,7 +107,7 @@ def main():
     encoded = json.dumps(protocol, sort_keys=True, indent=2) + "\n"
     (ROOT / "protocol.json").write_text(encoded)
     (ROOT / "protocol.sha256").write_text(sha256(encoded.encode()).hexdigest() + "\n")
-    ledger = Ledger(ROOT, calls=60, cost=10, group_calls=60)
+    ledger = Ledger(ROOT, calls=240, cost=10, group_calls=60)
     prompts = [s.nodes[0].config["prompt"]["user"] for s in suite.seed_specs()]
     knobs = DifficultyKnobs()
 
