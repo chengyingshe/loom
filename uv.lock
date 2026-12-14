@@ -148,7 +148,7 @@ wheels = [
 ]
 
 [[package]]
-name = "loomai"
+name = "loom-runtime"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [

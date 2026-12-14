@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "loomai"
+name = "loom-runtime"
 version = "0.0.1"
 description = "LOOM — minimal extensible agent runtime. Weave agents into workflows: tiny core, orchestration, harness presets, MCP/Skills, visual studio. Replayable, gated, budgeted."
 readme = "README.md"

@@ -3,7 +3,7 @@
 Requires Python 3.11 or newer. Once the first release is published, install from PyPI:
 
 ```bash
-pip install loomai  # available after the v0.0.1 release
+pip install loom-runtime  # available after the v0.0.1 release
 ```
 
 For development from source:

@@ -35,7 +35,7 @@ The hard part of production agents is not one model call, but everything around 
 Requires Python 3.11 or newer. Once the first release is published, install the package with pip:
 
 ```bash
-pip install loomai  # available after the v0.0.1 release
+pip install loom-runtime  # available after the v0.0.1 release
 ```
 
 For development from source:
@@ -86,7 +86,7 @@ Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete
 - **P0 Core + Workflow** — complete: Examples 1–3, crash recovery, and 100-run replay checks are green.
 - **P1 Harness + Extensions** — complete: presets, MCP/Skills, three-tier trust, deep-research and medical demos, and human-confirmed outreach validation.
 - **Studio** — complete: AST import, canvas orchestration, script export, and round-trip example.
-- **P3 Release** — `loomai` on PyPI (`import loom`), benchmark comparison against mainstream harnesses with pre-registered methodology.
+- **P3 Release** — `loom-runtime` on PyPI (`import loom`), benchmark comparison against mainstream harnesses with pre-registered methodology.
 
 ## Contributing
 

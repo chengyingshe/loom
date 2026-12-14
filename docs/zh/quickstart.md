@@ -3,7 +3,7 @@
 需要 Python 3.11 或更新。首个版本发布后，可从 PyPI 安装：
 
 ```bash
-pip install loomai  # v0.0.1 发布后生效
+pip install loom-runtime  # v0.0.1 发布后生效
 ```
 
 从源码开发时：

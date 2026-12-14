@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/loomai
+      url: https://pypi.org/p/loom-runtime
     permissions:
       id-token: write
       contents: read
