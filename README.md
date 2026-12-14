@@ -41,7 +41,7 @@ pip install loom-runtime  # available after the v0.0.1 release
 For development from source:
 
 ```bash
-git clone https://github.com/chengyingshe/loom.git
+git clone https://github.com/loom-community/loom.git
 cd loom
 uv sync --extra dev
 uv run python examples/01_hello_agent.py   # zero-key, deterministic ScriptedModel
@@ -77,7 +77,7 @@ Examples are executable specifications, written before the framework they exerci
 
 ## Documentation
 
-The bilingual documentation is published at [LOOM documentation](https://chengyingshe.github.io/loom/). Start with the [English quickstart](https://chengyingshe.github.io/loom/en/quickstart/) or [中文快速开始](https://chengyingshe.github.io/loom/zh/quickstart/).
+The bilingual documentation is published at [LOOM documentation](https://loom-community.github.io/loom/). Start with the [English quickstart](https://loom-community.github.io/loom/en/quickstart/) or [中文快速开始](https://loom-community.github.io/loom/zh/quickstart/).
 
 Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete design, WorkflowSpec IR, benchmark plan, and development plan.
 

@@ -1,8 +1,8 @@
 site_name: LOOM
 site_description: Minimal extensible agent runtime — replayable, gated, budgeted
-site_url: https://chengyingshe.github.io/loom/
-repo_url: https://github.com/chengyingshe/loom
-repo_name: chengyingshe/loom
+site_url: https://loom-community.github.io/loom/
+repo_url: https://github.com/loom-community/loom
+repo_name: loom-community/loom
 docs_dir: docs
 exclude_docs: |
   design/
