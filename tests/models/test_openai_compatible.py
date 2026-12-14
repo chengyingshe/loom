@@ -24,3 +24,32 @@ def test_tool_schema_strips_nonstandard_fields():
     function = captured["tools"][0]["function"]
     assert set(function) == {"name", "description", "parameters"}
     json.dumps(captured)
+
+
+def test_tool_history_rebuilt_with_call_ids():
+    payloads = []
+    responses = [
+        {"choices": [{"message": {"tool_calls": [{"id": "call_abc", "type": "function",
+            "function": {"name": "read_tool", "arguments": "{\"record_id\": \"r-1\"}"}}]}}],
+         "usage": {}},
+        {"choices": [{"message": {"content": "42"}}], "usage": {}},
+    ]
+
+    @tool(side_effect="read")
+    async def read_tool(record_id: str) -> str:
+        """Read a record."""
+        return "42"
+
+    def transport(url, payload, key):
+        payloads.append(payload)
+        return responses.pop(0)
+
+    model = OpenAICompatibleModel(base_url="https://x/v1", api_key="k", model="m",
+                                  transport=transport)
+    agent = simple_agent(model=model, tools=[read_tool], budget=Budget(steps=5))
+    assert asyncio.run(agent.run("read r-1")).output == "42"
+    second = payloads[1]["messages"]
+    assistant = [m for m in second if m.get("tool_calls")][0]
+    assert assistant["tool_calls"][0]["id"] == "call_abc"
+    tool_msg = [m for m in second if m.get("role") == "tool"][0]
+    assert tool_msg["tool_call_id"] == "call_abc" and tool_msg["name"] == "read_tool"
