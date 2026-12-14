@@ -106,9 +106,9 @@ def run(number, verify):
     jobs = [(i, task) for task in tasks for i in range(4)]
     done: dict[str, dict] = {}
     pending = jobs
-    for attempt in range(6):
+    for attempt in range(10):
         failures = []
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=8) as pool:
             futures = {pool.submit(execute, job): job for job in pending}
             for future in as_completed(futures):
                 job = futures[future]
@@ -122,9 +122,10 @@ def run(number, verify):
         pending = failures
         if not pending:
             break
+    rows = [done[f"{i}/{task.id}"] for task in tasks for i in range(4) if f"{i}/{task.id}" in done]
     if pending:
+        (base / "partial.json").write_text(json.dumps({"completed": len(done), "pending": [t.id for _, t in pending]}, indent=2))
         raise SystemExit(f"unresolved tasks: {[t.id for _, t in pending]}")
-    rows = [done[f"{i}/{task.id}"] for task in tasks for i in range(4)]
     summary = summarize(rows)
     summary["gates"] = calibration_gates(summary)
     save(base / "rows.json", rows)
