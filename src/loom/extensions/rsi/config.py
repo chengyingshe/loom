@@ -21,12 +21,12 @@ class ExperimentConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     experiment_id: str = "rsi-v0"
-    generations: int = Field(default=3, ge=1)
+    generations: int = Field(default=4, ge=1)
     population_size: int = Field(default=8, ge=1)
     budget_cost_cap: float = Field(gt=0)
-    task_run_cap: int = Field(default=300, ge=1, le=300)
-    model_call_cap: int = Field(default=300, ge=1, le=300)
-    candidate_task_run_cap: int = Field(default=52, ge=1, le=52)
+    task_run_cap: int = Field(default=1200, ge=1, le=1200)
+    model_call_cap: int = Field(default=1200, ge=1, le=1200)
+    candidate_task_run_cap: int = Field(default=120, ge=1, le=120)
     run_budget: RunBudget = Field(default_factory=RunBudget)
     output_dir: Path
     seed: int = 42

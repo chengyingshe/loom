@@ -73,7 +73,8 @@ def test_extraction_checker_accepts_flat_semantics_and_metadata():
     task = BuiltinTask("dev-extract-01", "dev", "extraction", 0)
     expected = task.expected(1701)
     assert task.check({**expected, "seed": 1701, "metadata": "ignored"}).success
-    assert not task.check({**expected, "age": expected["age"] + 1, "seed": 1701}).success
+    assert not task.check({**expected, "order.weight_kg": expected["order.weight_kg"] + 1,
+                           "seed": 1701}).success
 
 
 def test_archive_checkpoint_is_arm_specific(tmp_path):

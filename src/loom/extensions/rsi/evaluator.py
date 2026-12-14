@@ -125,6 +125,7 @@ class CascadeEvaluator:
     def _run(self, candidate: Candidate, tasks: Sequence[EvaluationTask], seeds: Sequence[int], *,
              budget_phase: str = "dev") -> Fitness:
         successes = 0
+        score_total = 0.0
         total = 0
         cost = 0.0
         steps = 0
@@ -145,6 +146,7 @@ class CascadeEvaluator:
                 self.governor.record_run(budget_id, run.usage)
                 checked = task.check(run.output)
                 successes += int(checked.success)
+                score_total += float(checked.score)
                 total += 1
                 cost += run.usage.cost
                 steps += run.usage.steps
@@ -154,8 +156,9 @@ class CascadeEvaluator:
                     cost=run.usage.cost, steps=run.usage.steps, wall_s=run.usage.wall_s,
                     violations=list(run.policy_violations), journal_ref=run.journal_ref,
                 )
-        return Fitness(candidate, successes / total if total else 0.0,
-                       cost / total if total else 0.0, steps / total if total else 0.0)
+        return Fitness(candidate, score_total / total if total else 0.0,
+                       cost / total if total else 0.0, steps / total if total else 0.0,
+                       successes / total if total else 0.0)
 
     def _over_run_budget(self, usage: Usage) -> bool:
         budget = self.governor.config.run_budget
@@ -175,7 +178,7 @@ class CascadeEvaluator:
                 status = "rejected_static" if "static_validation" in str(exc) else "eliminated"
                 self.archive.record_status(self.governor.config.experiment_id, candidate, status)
                 continue
-        keep = sorted(screened, key=lambda fit: (-fit.success_rate, fit.average_cost,
+        keep = sorted(screened, key=lambda fit: (-fit.mean_score, -fit.success_rate, fit.average_cost,
                                                   fit.average_steps, fit.candidate.candidate_id))
         keep = keep[: (len(keep) + 1) // 2]
         full_tasks = dev[:self.full_dev_count] if self.full_dev_count is not None else dev

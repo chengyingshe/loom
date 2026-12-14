@@ -13,18 +13,19 @@ from .genotype import Candidate
 @dataclass(frozen=True)
 class Fitness:
     candidate: Candidate
-    success_rate: float
+    mean_score: float
     average_cost: float
     average_steps: float
+    success_rate: float = 0.0
 
     @property
     def objectives(self) -> tuple[float, float, float]:
-        return self.success_rate, self.average_cost, self.average_steps
+        return self.mean_score, self.average_cost, self.average_steps
 
 
 def dominates(left: Fitness, right: Fitness) -> bool:
     return (
-        left.success_rate >= right.success_rate
+        left.mean_score >= right.mean_score
         and left.average_cost <= right.average_cost
         and left.average_steps <= right.average_steps
         and left.objectives != right.objectives
@@ -55,7 +56,7 @@ def select_parents(population: Iterable[Fitness], count: int) -> list[Fitness]:
             remaining,
             key=lambda item: (
                 novelty(item.candidate, [x.candidate for x in selected]),
-                item.success_rate, -item.average_cost, -item.average_steps, item.candidate.candidate_id,
+                item.mean_score, item.success_rate, -item.average_cost, -item.average_steps, item.candidate.candidate_id,
             ),
         )
         selected.append(chosen)

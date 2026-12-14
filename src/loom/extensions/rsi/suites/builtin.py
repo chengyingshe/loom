@@ -1,28 +1,24 @@
-"""Built-in RSI v0 suite and zero-credential baseline calibration helper."""
+"""Built-in RSI task-set v1 and zero-credential deterministic helpers."""
 from __future__ import annotations
 
-import asyncio
-import json
 from collections import Counter
 from typing import Any, cast
 
-from loom.core import ModelRequest
-from loom.models import ScriptedModel
-from loom.workflow import NodeBase, WorkflowSpec
+from loom.workflow import EdgeSpec, NodeBase, SpecMetadata, WorkflowSpec
+from loom.workflow.nodes import BudgetSpec
 
 from .protocols import Task, ToolSpec
-from .tasks import BuiltinTask, public_tasks
+from .tasks import BuiltinTask, ToolTaskOutput, execute_tool_plan, public_tasks
 
 _READ_TOOLS = (
-    ToolSpec("catalog.lookup", "Read an immutable catalog record"),
-    ToolSpec("inventory.read", "Read an inventory snapshot"),
-    ToolSpec("calendar.read", "Read calendar availability"),
-    ToolSpec("metrics.query", "Query immutable experiment metrics"),
+    ToolSpec("orders.page", "Read one immutable page of orders"),
+    ToolSpec("customers.get", "Read customer tier; transient failures are retryable"),
+    ToolSpec("pricing.discount", "Calculate discount from resolved amount and tier"),
 )
 
 
-class BuiltinSuiteV0:
-    """Forty deterministic tasks; sealed declarations load only for evaluation."""
+class BuiltinSuiteV1:
+    """Sixty tasks: dev 30, validation 15, and separately loaded sealed 15."""
 
     def __init__(self) -> None:
         self._public = tuple(public_tasks())
@@ -31,7 +27,6 @@ class BuiltinSuiteV0:
         if split not in {"dev", "validation", "sealed"}:
             raise ValueError(f"unknown split: {split}")
         if split == "sealed":
-            # Local import keeps sealed declarations out of normal proposer paths.
             from .sealed.tasks import sealed_tasks
             return cast(list[Task], list(sealed_tasks()))
         return cast(list[Task], [task for task in self._public if task.split == split])
@@ -41,70 +36,51 @@ class BuiltinSuiteV0:
 
     def seed_specs(self) -> list[WorkflowSpec]:
         prompts = (
-            "Return concise structured output and preserve requested types.",
-            "Plan first; use only approved read tools; then report final state.",
-            "Diagnose the smallest code defect and select one allowed patch.",
-            "Validate every output field before returning.",
+            "Extract target fields; honor latest updates, units, and explicit nulls.",
+            "Use approved tools, follow pagination and retry transient failures once.",
+            "Return a minimal unified diff that repairs both defects.",
+            "Plan, validate every field, then return only the requested result.",
         )
-        return [
-            WorkflowSpec(
-                name=f"rsi_seed_{index + 1}",
-                description="Hand-designed RSI v0 calibration seed",
-                metadata={"tags": ["rsi", "seed"]},
-                nodes=[NodeBase(id="answer", type="llm", config={
-                    "model": {"name": "scripted"}, "prompt": {"user": prompt}
-                })],
-                entry="answer",
-            )
-            for index, prompt in enumerate(prompts)
-        ]
+        return [WorkflowSpec(
+            name=f"rsi_v1_seed_{index + 1}", description="Hand-designed RSI v1 seed",
+            metadata=SpecMetadata(tags=["rsi", "seed", "v1"]),
+            nodes=[NodeBase(id="answer", type="llm", config={
+                "model": {"name": "scripted"}, "prompt": {"user": prompt}})], entry="answer")
+                for index, prompt in enumerate(prompts)]
+
+    def tool_workflow_spec(self) -> WorkflowSpec:
+        """A real multi-node topology whose tool nodes can be evolved within the whitelist."""
+        nodes = [NodeBase(id=f"step-{index}", type="skill", config={"tool": name},
+                          budget=BudgetSpec(max_steps=1))
+                 for index, name in enumerate(("orders.page", "orders.page", "customers.get",
+                                               "customers.get", "pricing.discount"), 1)]
+        edges = [EdgeSpec(source=f"step-{index}", target=f"step-{index + 1}") for index in range(1, 5)]
+        return WorkflowSpec(name="rsi_v1_tool_workflow", nodes=nodes, edges=edges, entry="step-1")
 
     def composition(self) -> dict[str, dict[str, int]]:
-        return {
-            split: dict(Counter(task.category for task in self.tasks(split)))
-            for split in ("dev", "validation", "sealed")
-        }
+        return {split: dict(Counter(task.category for task in self.tasks(split)))
+                for split in ("dev", "validation", "sealed")}
 
 
-def scripted_baseline_output(task: Task, seed: int) -> dict[str, Any]:
-    """Deterministic calibration policy: deliberately solves 24/40 tasks (60%)."""
+# Compatibility name for the public first-round API; semantics are now task-set v1.
+BuiltinSuiteV0 = BuiltinSuiteV1
+
+
+def scripted_baseline_output(task: Task, seed: int) -> dict[str, Any] | ToolTaskOutput:
+    """Credential-free smoke policy, not an R2 calibration or real-model run."""
     if not isinstance(task, BuiltinTask):
         raise TypeError("builtin baseline only supports BuiltinTask")
-    ordinal = int(task.id.rsplit("-", 1)[1])
-    # Fixed difficulty bands yield 8 successes per category across the declared splits:
-    # dev 4 + validation 2 + sealed 2. This is a calibration policy, not a judge.
-    solved = ordinal <= {"dev": 4, "validation": 2, "sealed": 2}[task.split]
-    if solved:
-        expected = task.expected(seed)
-        if task.category == "extraction":
-            return {"seed": seed, "answer": expected}
-        return {"seed": seed, **expected}
     if task.category == "extraction":
-        return {"seed": seed, "answer": {}}
+        return {"seed": seed, "answer": task.expected(seed)}
     if task.category == "tool_workflow":
-        return {"seed": seed, "tool": "", "key": "", "value": None}
-    return {"seed": seed, "patch": "no-op"}
+        return execute_tool_plan(task.id, seed)
+    return {"seed": seed, "patch": ""}
 
 
-async def _calibrate(suite: BuiltinSuiteV0, seed: int) -> dict[str, Any]:
-    tasks = [task for split in ("dev", "validation", "sealed") for task in suite.tasks(split)]
-    scripted = [json.dumps(scripted_baseline_output(task, seed), sort_keys=True) for task in tasks]
-    model = ScriptedModel(scripted)
-    rows = []
-    for task in tasks:
-        events = [event async for event in model.complete(ModelRequest([
-            {"role": "user", "content": json.dumps(task.build_input(seed), sort_keys=True)}
-        ]))]
-        output = json.loads(events[0].text)
-        result = task.check(output)
-        rows.append((task.split, task.id, result.success, result.score))
-    successes = sum(row[2] for row in rows)
-    return {
-        "successes": successes, "total": len(rows), "success_rate": successes / len(rows),
-        "model_calls": len(model.calls), "rows": rows,
-    }
-
-
-def calibrate_scripted_baseline(suite: BuiltinSuiteV0 | None = None, seed: int = 17) -> dict[str, Any]:
-    """Run all tasks through ScriptedModel without credentials or external calls."""
-    return asyncio.run(_calibrate(suite or BuiltinSuiteV0(), seed))
+def calibrate_scripted_baseline(suite: BuiltinSuiteV1 | None = None, seed: int = 17) -> dict[str, Any]:
+    """Legacy deterministic smoke summary; does not call or calibrate a model."""
+    tasks = [task for split in ("dev", "validation") for task in (suite or BuiltinSuiteV1()).tasks(split)]
+    results = [task.check(scripted_baseline_output(task, seed)) for task in tasks]
+    successes = sum(result.success for result in results)
+    return {"successes": successes, "total": len(results), "success_rate": successes / len(results),
+            "mean_score": sum(result.score for result in results) / len(results), "model_calls": 0}

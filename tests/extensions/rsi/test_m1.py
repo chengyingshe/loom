@@ -43,7 +43,7 @@ def test_config_requires_cost_cap(tmp_path):
 
 
 def test_config_caps_task_runs(tmp_path):
-    with pytest.raises(ValueError): config(tmp_path, task_run_cap=301)
+    with pytest.raises(ValueError): config(tmp_path, task_run_cap=1201)
 
 
 def test_candidate_id_deterministic():

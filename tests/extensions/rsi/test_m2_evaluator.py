@@ -172,6 +172,17 @@ def test_hard_gate_policy_and_replay_before_score(tmp_path):
         evaluator._run(make_candidate(), [FakeTask("dev-1", "dev")], [1])
 
 
+def test_partial_score_is_primary_fitness_metric(tmp_path):
+    class PartialTask(FakeTask):
+        def check(self, output):
+            del output
+            return SimpleNamespace(success=False, score=0.75, error_categories=("partial",))
+
+    evaluator, _ = cascade(tmp_path, lambda *args: TaskRun("partial"))
+    fitness = evaluator._run(make_candidate(), [PartialTask("dev-partial", "dev")], [1])
+    assert fitness.mean_score == 0.75 and fitness.success_rate == 0.0
+
+
 def test_cascade_counts_and_top_half(tmp_path):
     calls = []
     def execute(candidate, task, seed, inputs):
