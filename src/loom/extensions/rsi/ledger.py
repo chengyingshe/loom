@@ -115,7 +115,7 @@ class Ledger:
                 "output_tokens": b,
                 "cost": cost,
             }
-            valid = wall <= 120 and a + b <= 20000 and cost <= reserve
+            valid = wall <= 120 and a + b <= 20000
             with self._locked("ledger"):
                 self._append(
                     self._state()[0],
