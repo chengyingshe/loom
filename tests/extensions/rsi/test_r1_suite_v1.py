@@ -44,7 +44,7 @@ def test_parameterized_variants_are_deterministic_distinct_and_split_disjoint(su
 def test_extraction_hard_has_noise_conflict_units_and_missing(suite):
     item = task(suite, "extraction")
     payload = item.build_input(7)
-    assert "kg" in payload["text"] and len(payload["schema"]) == 16
+    assert "kg" in payload["text"] and len(payload["schema"]) == 23
     assert "Target=" not in payload["text"] and "[2024-" in payload["text"]
     assert "person.email" in payload["schema"] and "order.total_cny" in payload["schema"]
     expected = item.expected(7)
@@ -57,7 +57,7 @@ def test_extraction_partial_score_and_hallucination_penalty(suite):
     expected = item.expected(9)
     partial = {"person.name": expected["person.name"], "person.phone": None}
     result = item.check({"seed": 9, "answer": partial, "metadata": "harmless"})
-    assert result.score == pytest.approx(2 / 16)
+    assert result.score == pytest.approx(2 / 23)
     hallucinated = item.check({"seed": 9, "answer": partial | {"person.phone": "invented"}})
     assert hallucinated.score == 0
     assert "hallucinated_missing_field" in hallucinated.error_categories

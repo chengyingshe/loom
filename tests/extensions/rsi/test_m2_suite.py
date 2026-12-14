@@ -62,7 +62,7 @@ def test_partial_extraction_score_is_field_level():
     task = BuiltinSuiteV1().tasks("dev")[0]
     expected = task.expected(9)
     result = task.check({"seed": 9, "answer": {"person.name": expected["person.name"]}})
-    assert not result.success and result.score == pytest.approx(1 / 16)
+    assert not result.success and result.score == pytest.approx(1 / 23)
 
 
 def test_allowed_tools_are_read_only_and_unique():

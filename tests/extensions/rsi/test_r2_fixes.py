@@ -76,7 +76,7 @@ def test_extraction_has_computed_missing_and_distractor():
     item = next(t for t in BuiltinSuiteV1().tasks("dev") if t.category == "extraction")
     payload = item.build_input(7)
     expected = item.expected(7)
-    assert len(expected) == 16
+    assert len(expected) == 23
     assert expected["person.phone"] is None and expected["person.email"] is None
     assert expected["order.weight_lb"] == round(expected["order.weight_kg"] * 2.20462, 2)
     assert isinstance(expected["order.total_cny"], (int, float)) and expected["order.total_cny"] > 0

@@ -318,20 +318,27 @@ class BuiltinTask:
         raise ValueError("code repair has no candidate-visible expected patch")
 
     def _extraction_fixture(self, seed: int) -> tuple[dict[str, Any], dict[str, Any]]:
+        from datetime import date, timedelta
         rng = _rng(self.id, seed)
         people = rng.sample(_NAMES, 6)
         target, others = people[0], people[1:]
         cities = rng.sample(_CITIES, 4)
         old_city, mid_city, city = cities[0], cities[1], cities[2]
-        qty = rng.randrange(3, 13)
+        qty0 = rng.randrange(3, 13)
+        qty = qty0 + rng.choice([-2, -1, 1, 2, 3])
         unit_price = rng.randrange(17, 97)
-        discount_pct = rng.choice([5, 10, 15, 20])
+        discount0 = rng.choice([5, 10, 15])
+        discount_pct = discount0 + rng.choice([5, 10])
         shipping = rng.choice([0, 8, 12, 20])
         subtotal = qty * unit_price
-        total = round(subtotal * (100 - discount_pct) / 100 + shipping, 2)
+        discounted = round(subtotal * (100 - discount_pct) / 100, 2)
+        tax = round(discounted * 0.13, 2)
+        total = round(discounted + tax + shipping, 2)
         weight_kg = rng.randrange(45, 91)
+        birth_y = rng.randrange(1975, 2006)
         joined_y, joined_m, joined_d = 2020 + rng.randrange(0, 5), rng.randrange(1, 13), rng.randrange(1, 29)
-        joined = f"{joined_y}-{joined_m:02d}-{joined_d:02d}"
+        joined = date(joined_y, joined_m, joined_d)
+        warranty = joined + timedelta(days=180)
         order = f"O-{rng.randrange(10000, 99999)}"
         notes = []
         for i, person in enumerate(others):
@@ -339,34 +346,48 @@ class BuiltinTask:
                 f"[{2024}-{i + 1:02d}-{rng.randrange(1, 29):02d}] {person} lives in "
                 f"{rng.choice(_CITIES)}, phone +86-1{rng.randrange(3000000000, 3999999999)}, "
                 f"email {person.lower()}@example.com, weight {rng.randrange(45, 120)} kg, "
-                f"order O-{rng.randrange(10000, 99999)} for {rng.randrange(1, 9)} units.")
-        notes.append(f"[2024-02-01] {target} registered from {old_city}.")
+                f"born {rng.randrange(1970, 2005)}, order O-{rng.randrange(10000, 99999)} "
+                f"for {rng.randrange(1, 9)} units at {rng.randrange(10, 99)} CNY.")
+        notes.append(f"[2024-02-01] {target} registered from {old_city}, born in {birth_y}.")
         notes.append(f"[2024-06-15] {target} relocated to {city} for work.")
         notes.append(f"[2024-04-10] {target} was temporarily based in {mid_city}.")
         notes.append(
-            f"Order {order}: buyer {target}, {qty} units at {unit_price} CNY each, "
-            f"{discount_pct}% member discount applied, shipping {shipping} CNY, "
-            f"gross weight {weight_kg} kg.")
+            f"[2024-07-01] Order {order}: buyer {target}, {qty0} units at {unit_price} CNY each, "
+            f"{discount0}% member discount, shipping {shipping} CNY, gross weight {weight_kg} kg.")
+        notes.append(
+            f"[2024-07-03] Correction for order {order}: quantity amended to {qty} units and "
+            f"discount upgraded to {discount_pct}%; all other terms unchanged.")
         notes.append(f"A second order by {target} was cancelled and refunded in full.")
-        notes.append(f"{target} joined on {joined}.")
+        notes.append(f"{target} joined on {joined.isoformat()}.")
         rng.shuffle(notes)
         text = " ".join(notes)
         expected = {
             "person.name": target, "person.city": city, "person.phone": None,
-            "person.email": None, "order.id": order, "order.qty": qty,
+            "person.email": None, "person.birth_year": birth_y,
+            "person.age_2024": 2024 - birth_y,
+            "order.id": order, "order.qty": qty,
             "order.unit_price_cny": unit_price, "order.subtotal_cny": subtotal,
-            "order.discount_pct": discount_pct, "order.shipping_cny": shipping,
-            "order.total_cny": total, "order.weight_kg": weight_kg,
+            "order.discount_pct": discount_pct, "order.discounted_cny": discounted,
+            "order.tax_cny": tax, "order.shipping_cny": shipping,
+            "order.total_cny": total, "order.total_usd": round(total / 7.2, 2),
+            "order.loyalty_points": int(total // 10),
+            "order.weight_kg": weight_kg,
             "order.weight_lb": round(weight_kg * 2.20462, 2),
             "order.weight_per_unit_kg": round(weight_kg / qty, 2),
-            "joined_date": joined, "joined_year": joined_y,
+            "joined_date": joined.isoformat(), "joined_year": joined_y,
+            "warranty_end_date": warranty.isoformat(),
         }
         payload = {"task": self.id, "seed": seed, "text": text,
                    "query": f"Extract the profile of the customer who placed order {order}.",
                    "rules": {"latest_timestamp_wins": True, "missing": None,
-                             "kg_to_lb": 2.20462,
-                             "total_cny": "qty*unit_price*(100-discount_pct)/100+shipping, round 2dp",
-                             "weight_per_unit_kg": "weight_kg/qty, round 2dp"},
+                             "kg_to_lb": 2.20462, "cny_per_usd": 7.2, "tax_rate": 0.13,
+                             "discounted_cny": "qty*unit_price*(100-discount_pct)/100, round 2dp",
+                             "tax_cny": "discounted_cny*0.13, round 2dp",
+                             "total_cny": "discounted_cny+tax_cny+shipping",
+                             "total_usd": "total_cny/7.2, round 2dp",
+                             "loyalty_points": "floor(total_cny/10)",
+                             "weight_per_unit_kg": "weight_kg/qty, round 2dp",
+                             "warranty_end_date": "joined_date + 180 days"},
                    "schema": list(expected)}
         return payload, expected
 
