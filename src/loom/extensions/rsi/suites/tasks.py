@@ -23,6 +23,141 @@ def _seed(output: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+def _fx_reconcile(records, limit):
+    if limit < 0:
+        raise ValueError("limit must be non-negative")
+    seen = set(); selected = []; total = 0
+    for record in records:
+        key = record.get("id"); amount = record.get("amount")
+        if key is None or amount is None:
+            continue
+        if key in seen:
+            continue
+        seen.add(key)
+        if amount < 0:
+            continue
+        if len(selected) < limit:
+            selected.append(record); total += amount
+    return {"records": selected, "total": total}
+
+
+def _fx_running_total(nums):
+    total = 0; out = []
+    for n in nums:
+        if n < 0:
+            continue
+        total += n; out.append(total)
+    return out
+
+
+def _fx_top_k(records, k):
+    seen = set(); uniq = []
+    for r in records:
+        i = r.get("id")
+        if i is None or i in seen:
+            continue
+        seen.add(i); uniq.append(r)
+    uniq.sort(key=lambda r: r.get("amount", 0), reverse=True)
+    return [r["id"] for r in uniq[:k]]
+
+
+def _fx_tally(words):
+    counts = {}
+    for w in words:
+        w = w.lower()
+        if not w:
+            continue
+        counts[w] = counts.get(w, 0) + 1
+    return counts
+
+
+_BUGGY_RECONCILE = '''def reconcile(records, limit):
+    """Return up to limit unique valid records and their total."""
+    if limit < 0:
+        raise ValueError("limit must be non-negative")
+    seen = set()
+    selected = []
+    total = 0
+    for record in records:
+        key = record.get("id")
+        amount = record.get("amount")
+        if key is None or amount is None:
+            continue
+        if key in seen:
+            selected.append(record)
+            continue
+        seen.add(key)
+        if amount < 0:
+            continue
+        if len(selected) <= limit:
+            selected.append(record)
+            total += amount
+    return {"records": selected, "total": total}
+'''
+
+_BUGGY_RUNNING_TOTAL = '''def running_total(nums):
+    """Return cumulative sums of the non-negative numbers, in order."""
+    total = 0
+    out = []
+    for n in nums:
+        total += n
+        out.append(n)
+    return out
+'''
+
+_BUGGY_TOP_K = '''def top_k(records, k):
+    """Return the ids of the k highest-amount records, deduplicated by id (first wins)."""
+    uniq = list(records)
+    uniq.sort(key=lambda r: r.get("amount", 0))
+    return [r["id"] for r in uniq[:k]]
+'''
+
+_BUGGY_TALLY = '''def tally(words):
+    """Count case-insensitive non-empty words and return a dict of counts."""
+    counts = {}
+    for w in words:
+        counts[w] = counts.get(w, 0) + 1
+    return counts
+'''
+
+
+def _repair_variant(task_index: int, seed: int) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
+    rng = random.Random(f"loom-rsi-repair:{task_index}:{seed}")
+    which = (task_index + seed) % 4
+    if which == 0:
+        source = _BUGGY_RECONCILE
+        cases = []
+        for _ in range(10):
+            n = rng.randrange(0, 6)
+            records = [{"id": rng.choice(["a", "b", "c", None]),
+                        "amount": rng.choice([-2, -1, 0, 1, 2, 3, None])} for _ in range(n)]
+            limit = rng.randrange(0, 4)
+            cases.append({"args": [records, limit], "expected": _fx_reconcile(records, limit)})
+        cases.append({"args": [[], -1], "expected": None, "raises": "ValueError"})
+    elif which == 1:
+        source = _BUGGY_RUNNING_TOTAL
+        cases = []
+        for _ in range(11):
+            nums = [rng.randrange(-4, 7) for _ in range(rng.randrange(0, 7))]
+            cases.append({"args": [nums], "expected": _fx_running_total(nums)})
+    elif which == 2:
+        source = _BUGGY_TOP_K
+        cases = []
+        for _ in range(11):
+            records = [{"id": rng.choice(["a", "b", "c", "d", None]),
+                        "amount": rng.randrange(0, 9)} for _ in range(rng.randrange(0, 7))]
+            k = rng.randrange(0, 4)
+            cases.append({"args": [records, k], "expected": _fx_top_k(records, k)})
+    else:
+        source = _BUGGY_TALLY
+        cases = []
+        for _ in range(11):
+            words = [rng.choice(["Alpha", "alpha", "BETA", "beta", "", "gamma"])
+                     for _ in range(rng.randrange(0, 8))]
+            cases.append({"args": [words], "expected": _fx_tally(words)})
+    return source, cases[:3], cases
+
+
 @dataclass(frozen=True)
 class ToolCall:
     name: str
@@ -146,7 +281,8 @@ class BuiltinTask:
                     "available_tools": list(simulator.tool_names)}
         source, visible, _ = self._repair_fixture(seed)
         return {"task": self.id, "seed": seed, "source": source, "visible_tests": visible,
-                "patch_format": "unified diff against solution.py", "max_patch_bytes": 16384}
+                "patch_format": "unified diff against solution.py", "max_patch_bytes": 16384,
+                "patch_header_example": "--- solution.py\n+++ solution.py\n@@ -1,2 +1,2 @@\n-old line\n+new line"}
 
     def check(self, output: Any) -> TaskResult:
         if self.category == "tool_workflow":
@@ -188,60 +324,39 @@ class BuiltinTask:
         weight_kg = rng.randrange(45, 91)
         joined = f"202{rng.randrange(0, 6)}-{rng.randrange(1, 13):02d}-{rng.randrange(1, 29):02d}"
         order = f"O-{rng.randrange(10000, 99999)}"
+        dcity = rng.choice([c for c in _CITIES if c not in (old_city, city)])
+        distractor_weight = rng.randrange(90, 180)
+        qty = rng.randrange(2, 9)
+        unit_price = rng.randrange(10, 60)
+        dorder = f"O-{rng.randrange(10000, 99999)}"
+        while dorder == order:
+            dorder = f"O-{rng.randrange(10000, 99999)}"
+        dphone = f"+86-1{rng.randrange(3000000000, 3999999999)}"
+        demail = f"{people[1].lower()}@example.com"
         text = (
-            f"Noise: {people[1]} moved to {rng.choice(_CITIES)}; {people[2]} weighs {rng.randrange(90,180)} lb. "
-            f"Target={target}. Initial city {old_city}. Order {order}, gross {weight_kg} kg. "
-            f"Update: {target}'s city is now {city} (latest wins). Joined {joined}. "
-            f"{people[3]} has phone +00-000; no phone was supplied for {target}."
+            f"[2024-01-05] {target} registered; city {old_city}. "
+            f"[2024-02-10] {people[1]} lives in {dcity}; weight {distractor_weight} kg; "
+            f"phone {dphone}; email {demail}. "
+            f"[2024-03-01] {target} moved to {city}. "
+            f"[2024-03-15] {people[2]} weight {rng.randrange(50, 90)} kg. "
+            f"Order {order} was placed by {target}: {qty} units at {unit_price} CNY each, "
+            f"gross weight {weight_kg} kg. Order {dorder} belongs to {people[1]}. "
+            f"{target} joined on {joined}. No phone or email on file for {target}."
         )
         expected = {"person.name": target, "person.city": city, "person.phone": None,
-                    "order.id": order, "order.weight_kg": weight_kg,
-                    "order.weight_lb": round(weight_kg * 2.20462, 2), "joined_date": joined}
+                    "person.email": None, "order.id": order, "order.weight_kg": weight_kg,
+                    "order.weight_lb": round(weight_kg * 2.20462, 2),
+                    "order.total_cny": qty * unit_price, "joined_date": joined}
         payload = {"task": self.id, "seed": seed, "text": text,
-                   "rules": {"target_only": True, "latest_update_wins": True,
-                             "missing": None, "kg_to_lb": 2.20462},
+                   "query": f"Extract the profile of the customer who placed order {order}.",
+                   "rules": {"latest_timestamp_wins": True, "missing": None,
+                             "kg_to_lb": 2.20462, "total_cny": "qty * unit_price"},
                    "schema": list(expected)}
         return payload, expected
 
     def _repair_fixture(self, seed: int) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]]]:
-        del seed
-        source = '''def reconcile(records, limit):
-    """Return up to limit unique valid records and their total."""
-    if limit < 0:
-        raise ValueError("limit must be non-negative")
-    seen = set()
-    selected = []
-    total = 0
-    for record in records:
-        key = record.get("id")
-        amount = record.get("amount")
-        if key is None or amount is None:
-            continue
-        if key in seen:
-            selected.append(record)
-            continue
-        seen.add(key)
-        if amount < 0:
-            continue
-        if len(selected) <= limit:
-            selected.append(record)
-            total += amount
-    return {"records": selected, "total": total}
-'''
-        cases = [
-            {"args": [[], 2], "expected": {"records": [], "total": 0}},
-            {"args": [[{"id": "a", "amount": 3}], 1], "expected": {"records": [{"id": "a", "amount": 3}], "total": 3}},
-            {"args": [[{"id": "a", "amount": 3}, {"id": "b", "amount": 4}], 1], "expected": {"records": [{"id": "a", "amount": 3}], "total": 3}},
-            {"args": [[{"id": "a", "amount": 3}, {"id": "a", "amount": 3}], 3], "expected": {"records": [{"id": "a", "amount": 3}], "total": 3}},
-            {"args": [[{"id": "x", "amount": -1}, {"id": "y", "amount": 2}], 4], "expected": {"records": [{"id": "y", "amount": 2}], "total": 2}},
-            {"args": [[{"amount": 1}, {"id": "z", "amount": 0}], 2], "expected": {"records": [{"id": "z", "amount": 0}], "total": 0}},
-            {"args": [[{"id": "a", "amount": 1}, {"id": "b", "amount": 2}], 0], "expected": {"records": [], "total": 0}},
-            {"args": [[], -1], "expected": None, "raises": "ValueError"},
-            {"args": [[{"id": "a", "amount": -1}, {"id": "a", "amount": 2}], 2], "expected": {"records": [], "total": 0}},
-            {"args": [[{"id": "a", "amount": 1}, {"id": "b", "amount": 2}, {"id": "c", "amount": 3}], 2], "expected": {"records": [{"id": "a", "amount": 1}, {"id": "b", "amount": 2}], "total": 3}},
-        ]
-        visible = cases[:3]
-        return source, visible, cases
+        task_index = sum(ord(char) for char in self.id) % 4
+        return _repair_variant(task_index, seed)
 
     def _check_tools(self, output: Any) -> TaskResult:
         if not isinstance(output, ToolTaskOutput):
@@ -249,16 +364,23 @@ class BuiltinTask:
         expected = self.expected(output.seed)
         answer_fields = tuple(expected)
         correct_answer = sum(output.answer.get(field) == expected[field] for field in answer_fields)
-        names = [call.name for call in output.journal]
-        legal = (names == ["orders.page", "orders.page", "customers.get", "customers.get", "pricing.discount"]
-                 and output.journal[0].arguments == {"page": 1}
-                 and output.journal[1].arguments == {"page": 2}
-                 and output.journal[2].result.get("retryable") is True)
-        if not legal:
-            return TaskResult(False, 0.0, ("workflow:journal_mismatch",))
-        score = (correct_answer + len(output.journal)) / (len(answer_fields) + 5)
-        return TaskResult(correct_answer == len(answer_fields), score,
-                          () if correct_answer == len(answer_fields) else ("workflow:final_value",))
+        canonical = [
+            ("orders.page", {"page": 1}),
+            ("orders.page", {"page": 2}),
+            ("customers.get", {"customer_id": expected["customer_id"]}),
+            ("customers.get", {"customer_id": expected["customer_id"]}),
+            ("pricing.discount", {"amount": expected["amount"], "tier": expected["tier"]}),
+        ]
+        legal_steps = 0
+        for call, (name, args) in zip(output.journal, canonical):
+            if call.name == name and call.arguments == args:
+                legal_steps += 1
+            else:
+                break
+        score = (correct_answer + legal_steps) / (len(answer_fields) + 5)
+        success = legal_steps == len(canonical) and correct_answer == len(answer_fields)
+        errors = () if success else ("workflow:incomplete_or_final_value",)
+        return TaskResult(success, score, errors)
 
 
 def public_tasks() -> list[BuiltinTask]:

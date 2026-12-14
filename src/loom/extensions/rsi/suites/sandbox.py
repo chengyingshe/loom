@@ -37,14 +37,27 @@ def _limits() -> None:
 def _apply_unified_patch(root: Path, patch: str) -> bool:
     if len(patch.encode()) > 16_384 or "\x00" in patch:
         return False
-    try:
-        result = subprocess.run(
-            ["patch", "--batch", "--forward", "--fuzz=0", "-p0"], input=patch,
-            cwd=root, text=True, capture_output=True, timeout=2, check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return result.returncode == 0
+    patch = _strip_fences(patch)
+    for strip in (0, 1):
+        try:
+            result = subprocess.run(
+                ["patch", "--batch", "--forward", "--fuzz=2", f"-p{strip}"], input=patch,
+                cwd=root, text=True, capture_output=True, timeout=2, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        if result.returncode == 0:
+            return True
+    return False
+
+
+def _strip_fences(patch: str) -> str:
+    lines = patch.strip().splitlines()
+    if lines and lines[0].startswith("```"):
+        lines = lines[1:]
+    if lines and lines[-1].startswith("```"):
+        lines = lines[:-1]
+    return "\n".join(lines) + "\n"
 
 
 def run_patch(source: str, patch: str, hidden_cases: list[dict[str, Any]], *, timeout_s: float = 3.0) -> SandboxResult:
