@@ -60,7 +60,7 @@ def run(number, verify):
             load_sub2api_key(),
             model=MODEL,
             max_retries=1,
-            timeout=110,
+            timeout=115,
             input_price_per_million=20,
             output_price_per_million=120,
         )
