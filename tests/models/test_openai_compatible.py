@@ -49,7 +49,7 @@ def test_tool_history_rebuilt_with_call_ids():
     agent = simple_agent(model=model, tools=[read_tool], budget=Budget(steps=5))
     assert asyncio.run(agent.run("read r-1")).output == "42"
     second = payloads[1]["messages"]
-    assistant = [m for m in second if m.get("tool_calls")][0]
+    assistant = next(m for m in second if m.get("tool_calls"))
     assert assistant["tool_calls"][0]["id"] == "call_abc"
-    tool_msg = [m for m in second if m.get("role") == "tool"][0]
+    tool_msg = next(m for m in second if m.get("role") == "tool")
     assert tool_msg["tool_call_id"] == "call_abc" and tool_msg["name"] == "read_tool"
