@@ -3,6 +3,7 @@ import inspect
 import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from loom.core.model import ModelEvent, ModelRequest
@@ -25,7 +26,7 @@ class OpenAICompatibleModel:
             raise ValueError("api_key is required for OpenAI-compatible model")
         payload = {"model": self.model, "messages": request.messages}
         if request.tools:
-            payload["tools"] = [{"type": "function", "function": tool} for tool in request.tools]
+            payload["tools"] = [{"type": "function", "function": {k: tool[k] for k in ("name", "description", "parameters") if k in tool}} for tool in request.tools]
         response = self.transport(self.base_url + "/chat/completions", payload, self.api_key)
         if inspect.isawaitable(response):
             response = await response
@@ -53,5 +54,9 @@ class OpenAICompatibleModel:
         request = Request(url, data=body, method="POST", headers={
             "Authorization": f"Bearer {api_key}", "Content-Type": "application/json",
             "User-Agent": self.user_agent})
-        with urlopen(request) as response:  # nosec B310: caller-selected compatible endpoint
-            return json.loads(response.read())
+        try:
+            with urlopen(request) as response:  # nosec B310: caller-selected endpoint
+                return json.loads(response.read())
+        except HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:500]
+            raise RuntimeError(f"model endpoint HTTP {exc.code}: {detail}") from exc
