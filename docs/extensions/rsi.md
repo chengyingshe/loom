@@ -91,6 +91,10 @@ The calibration failed the per-category gate because extraction was above 80% an
 
 The approved offline fixes changed patch normalization, public repair fixtures, extraction difficulty, and tool partial scoring. A bounded probe scheduled 60 public task-runs under the same `gpt-5.6-sol` protocol. Fifty-seven calls settled before three remaining tool tasks repeatedly hit the 120-second run gate. The probe ledger recorded 60 calls, 57 completed calls, 63,018 tokens, and ¥6.10312. The recovered 57 rows were extraction 20/20 successes, tool workflow 6/17 successes with mean score 0.4882, and code repair 0/20 successes. The probe stopped without entering full calibration, R3, or R4. Evidence is in `evidence/rsi-r2-probe/`.
 
+### R2 full calibration after budget increase
+
+The approved additional calibration budget allowed one complete four-seed 180-task round and one final difficulty-adjustment round. The first full round used ¥22.81012 and reached extraction 86.7%, tool workflow 41.7%, and code repair 35.0%; best seed was 60.0%, and mean-score spread was 0.0960. The final allowed difficulty round added extraction noise and reduced the tool step budget. It used ¥23.45044 and still failed the gates: best seed 28/45 (62.2%, above the 35–60% band), extraction 51/60 (85.0%, above 80%), tool workflow 28/60 (46.7%), code repair 17/60 (28.3%), and seed mean-score spread 0.0928. The cumulative recorded cost is ¥75.72284 over 660 task-runs, below the approved ¥90/1600 caps. R3 and R4 were not run because R2 remained invalid; no further difficulty round was authorized.
+
 ### Non-goals and red lines
 
 RSI does not autonomously modify LOOM Core, policy, budgets, evaluators, journals, sealed tasks, or promotion gates. It does not self-deploy, self-promote, or turn on by importing a package. It is not a general autonomous optimizer, a production reliability claim, or a replacement for human review. Never expose sealed answers or credentials to a proposer; never weaken a hard gate to rescue a result; never alter the M4 sealed task set or its evidence; and never present a candidate list as an approval.
@@ -189,3 +193,7 @@ RSI 不会自主修改 LOOM Core、policy、预算、evaluator、journal、seale
 ### 修复后小探针
 
 按批准的离线修复更新了 patch 规范化、公开 repair fixture、extraction 难度和 tool 部分计分。随后按同一 `gpt-5.6-sol` 口径安排了 60 个 public task-run。57 个调用成功结算，剩余 3 个工具任务反复触发 120 秒运行门禁。探针账本记录 60 calls、57 completed、63,018 tokens、¥6.10312。复原的 57 行中，extraction 为 20/20，tool workflow 为 6/17、平均分 0.4882，code repair 为 0/20。探针已停止，没有进入全量校准、R3 或 R4。证据在 `evidence/rsi-r2-probe/`。
+
+### 追加预算后的 R2 全量校准
+
+追加预算允许执行一轮完整的四 seed、180 task-run 校准，以及最后一轮难度调整。第一轮追加成本 ¥22.81012，结果为 extraction 86.7%、tool workflow 41.7%、code repair 35.0%；最佳 seed 为 60.0%，seed 平均分差 0.0960。最后一轮仅增加 extraction 噪声并收紧 tool 步数，追加成本 ¥23.45044，仍未通过门槛：最佳 seed 28/45（62.2%，高于 35–60%）、extraction 51/60（85.0%，高于 80%）、tool workflow 28/60（46.7%）、code repair 17/60（28.3%）、seed 平均分差 0.0928。累计账本 ¥75.72284、660 task-run，低于追加授权的 ¥90/1600 上限。由于 R2 仍无效，未运行 R3 或 R4；没有继续执行更多难度轮次。
