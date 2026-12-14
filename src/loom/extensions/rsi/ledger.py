@@ -44,19 +44,19 @@ class Ledger:
 
     def _state(self):
         previous = "0" * 64
-        attempts: dict[int, dict[str, Any]] = {}
-        complete = {}
+        latest: dict[str, dict[str, Any]] = {}
+        self._line_count = 0
         if self.path.exists():
             for line in self.path.read_text().splitlines():
+                self._line_count += 1
                 row = json.loads(line)
                 checksum = row.pop("hash")
                 if checksum != digest(previous + encode(row)):
                     raise LedgerError("ledger tamper detected")
                 previous = checksum
-                attempts[row["id"]] = row
-                if row["type"] == "complete":
-                    complete[row["key"]] = row
-        return previous, list(attempts.values()), complete
+                latest[row["key"]] = row
+        complete = {k: r for k, r in latest.items() if r["type"] == "complete"}
+        return previous, list(latest.values()), complete
 
     def _append(self, previous, row):
         with self.path.open("a") as f:
@@ -87,7 +87,7 @@ class Ledger:
                 ):
                     raise LedgerError("budget exhausted")
                 entry = {
-                    "id": len(rows),
+                    "id": self._line_count,
                     "key": key,
                     "group": group,
                     "request": request,

@@ -6,7 +6,7 @@ import json
 import os
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -60,7 +60,7 @@ def run(number, verify):
             load_sub2api_key(),
             model=MODEL,
             max_retries=1,
-            timeout=85,
+            timeout=110,
             input_price_per_million=20,
             output_price_per_million=120,
         )
@@ -104,12 +104,27 @@ def run(number, verify):
         return dict(result, **meta, seed_index=index)
 
     jobs = [(i, task) for task in tasks for i in range(4)]
-    rows = []
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        rows.append(execute(jobs[0]))
-        for offset in range(1, len(jobs), 12):
-            rows.extend(pool.map(execute, jobs[offset : offset + 12]))
-            print(number, len(rows), ledger.totals(), flush=True)
+    done: dict[str, dict] = {}
+    pending = jobs
+    for attempt in range(6):
+        failures = []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {pool.submit(execute, job): job for job in pending}
+            for future in as_completed(futures):
+                job = futures[future]
+                try:
+                    row = future.result()
+                    done[f"{job[0]}/{job[1].id}"] = row
+                except Exception as exc:
+                    failures.append(job)
+                    print("retry", job[1].id, type(exc).__name__, flush=True)
+        print(number, len(done), ledger.totals(), flush=True)
+        pending = failures
+        if not pending:
+            break
+    if pending:
+        raise SystemExit(f"unresolved tasks: {[t.id for _, t in pending]}")
+    rows = [done[f"{i}/{task.id}"] for task in tasks for i in range(4)]
     summary = summarize(rows)
     summary["gates"] = calibration_gates(summary)
     save(base / "rows.json", rows)
