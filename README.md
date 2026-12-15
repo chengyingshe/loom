@@ -4,7 +4,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**LOOM is a minimal, extensible agent runtime that weaves agents into workflows.**
+**Governed agents you can replay, gate, and budget.**
+
+LOOM is a minimal, extensible agent runtime that weaves agents into workflows.
 
 Like a loom weaving weft through warp, LOOM weaves agent runs through deterministic workflow structure: a tiny core loop, composable orchestration, ready-made harness presets, MCP/Skills extensions, and a visual studio. Every run is **replayable, gated, and budgeted**.
 
@@ -32,7 +34,7 @@ The hard part of production agents is not one model call, but everything around 
 
 ## Quick start
 
-Requires Python 3.11 or newer. Once the first release is published, install the package with pip:
+Requires Python 3.11 or newer. Install the published PyPI package with pip:
 
 ```bash
 pip install loom-runtime==0.0.5
@@ -77,9 +79,16 @@ Examples are executable specifications, written before the framework they exerci
 
 ## Documentation
 
-The bilingual documentation is published at [LOOM documentation](https://loom-community.github.io/docs/). Start with the [English quickstart](https://loom-community.github.io/docs/en/quickstart/) or [中文快速开始](https://loom-community.github.io/docs/zh/quickstart/).
+The bilingual documentation is published at [LOOM documentation](https://loom-community.github.io/docs/). Start with the [English quickstart](https://loom-community.github.io/docs/quickstart/) or [中文快速开始](https://loom-community.github.io/docs/zh/quickstart/).
 
 Current release: `loom-runtime` 0.0.5. Benchmark reports are [external harness results](bench/EXTERNAL-RESULTS.md) and [adversarial governance results](bench/ADVERSARIAL-RESULTS.md).
+
+## Ecosystem
+
+- [`loom-runtime`](https://pypi.org/project/loom-runtime/) — the minimal extensible runtime. Install with `pip install loom-runtime` and import it as `loom`.
+- [`loom-code`](https://github.com/loom-community/loom-code) — a governed Rust coding agent. The v0.1.0 GitHub Release has darwin-arm64 and linux-x64 artifacts; install packages are in development and are not published.
+- [`loom-agent`](https://github.com/loom-community/loom-agent) — a multi-endpoint personal agent with a LOOM governance kernel, currently in development.
+- [`docs`](https://loom-community.github.io/docs/) — the bilingual tutorial site for the ecosystem.
 
 Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete design, WorkflowSpec IR, benchmark plan, and development plan.
 

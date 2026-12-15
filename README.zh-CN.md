@@ -4,7 +4,9 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-**LOOM 是一个极简可扩展的 Agent 运行时，像织机一样把 Agent 编织进工作流。**
+**可重放、可门禁、有预算的治理型 Agent。**
+
+LOOM 是一个极简可扩展的 Agent 运行时，像织机一样把 Agent 编织进工作流。
 
 经线是确定性的 workflow 结构，纬线是 Agent 运行：极小核心 loop、可编排的确定性流程、开箱即用的 harness 预设、MCP/Skills 扩展与可视化 Studio。每一次运行都**可重放、可门禁、有预算**。
 
@@ -26,16 +28,22 @@
 | --- | --- |
 | `loom.core` | async Agent loop、类型化 Tool 契约、事件流、Policy 门禁、Budget 账本、journal/checkpoint、deferred 审批、replay/fork、Model 窄协议。 |
 | `loom.workflow` | WorkflowSpec IR、静态校验、确定性 Runner、节点级 checkpoint、暂停恢复、Builder API 与代码导出。 |
-| `loom.harness` | 开箱预设（`simple_agent`、`deep_agent`、`coding_agent`、`research_agent`），由 middleware 组装：规划、文件系统记忆、子 agent、摘要压缩。（规划中，P1） |
-| `loom.extensions` | MCP client/server、Skills（`SKILL.md`）加载、外部工具三级信任与 hash 锁定。（规划中，P1） |
-| Studio | WorkflowSpec 可视化编辑/调试：AST 导入已有 Python Agent 代码、拖拽编排、导出可运行 Python 脚本。（规划中，P2） |
+| `loom.harness` | 开箱预设（`simple_agent`、`deep_agent`、`coding_agent`、`research_agent`），由 middleware 组装：规划、文件系统记忆、子 agent、摘要压缩。已完成 P1。 |
+| `loom.extensions` | MCP client/server、Skills（`SKILL.md`）加载、外部工具三级信任与 hash 锁定。已完成 P1。 |
+| Studio | WorkflowSpec 可视化编辑/调试：AST 导入已有 Python Agent 代码、拖拽编排、导出可运行 Python 脚本。已完成。 |
 
 ## 快速开始
 
-需要 Python 3.11 或更新。LOOM 处于早期开发（P0：Core + Workflow），从源码安装：
+需要 Python 3.11 或更新。`loom-runtime` 0.0.5 已发布到 PyPI，可直接安装：
 
 ```bash
-git clone https://github.com/chengyingshe/loom.git
+pip install loom-runtime
+```
+
+从源码开发：
+
+```bash
+git clone https://github.com/loom-community/loom.git
 cd loom
 uv sync --extra dev
 uv run python examples/01_hello_agent.py   # 零 key，确定性 ScriptedModel
@@ -65,9 +73,16 @@ Examples 是可执行规格，先于框架实现编写：
 
 ## 文档
 
-双语文档发布在 [LOOM 文档站](https://loom-community.github.io/docs/)，从[中文快速开始](https://loom-community.github.io/docs/zh/quickstart/)或 [English quickstart](https://loom-community.github.io/docs/en/quickstart/) 开始。
+双语文档发布在 [LOOM 文档站](https://loom-community.github.io/docs/)，从[中文快速开始](https://loom-community.github.io/docs/zh/quickstart/)或 [English quickstart](https://loom-community.github.io/docs/quickstart/) 开始。
 
 当前发布版本：`loom-runtime` 0.0.5。评测报告见[外部 harness 结果](bench/EXTERNAL-RESULTS.md)和[对抗治理结果](bench/ADVERSARIAL-RESULTS.md)。
+
+## 生态
+
+- [`loom-runtime`](https://pypi.org/project/loom-runtime/) —— 极简可扩展运行时，安装 `pip install loom-runtime`，导入名为 `loom`。
+- [`loom-code`](https://github.com/loom-community/loom-code) —— 治理型 Rust coding agent。v0.1.0 GitHub Release 提供 darwin-arm64 和 linux-x64 构建包，安装包仍在开发，尚未发布。
+- [`loom-agent`](https://github.com/loom-community/loom-agent) —— 带 LOOM 治理内核的多端 personal agent，目前仍在开发中。
+- [`docs`](https://loom-community.github.io/docs/) —— 生态的双语教程站。
 
 设计文档在 [`docs/design/`](docs/design/)：PRD、完整设计、WorkflowSpec IR、评测计划、开发计划。
 
