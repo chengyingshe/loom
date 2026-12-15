@@ -25,6 +25,7 @@ class Extension:
     requires_approval: bool = False
     description_hash: str = ""
     source: str = ""
+    schema: dict[str, Any] | None = None
 
     def __post_init__(self):
         # Callers may deserialize manifests as strings; normalize before any

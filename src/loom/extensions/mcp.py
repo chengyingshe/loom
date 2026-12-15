@@ -181,7 +181,7 @@ class MCPClient:
             desc = item.get("description", "")
             ext = Extension(item["name"], "tool", _MCPTool(self, item["name"]), desc,
                             TrustLevel.EXTERNAL, description_hash=hashlib.sha256(desc.encode()).hexdigest(),
-                            source="mcp")
+                            source="mcp", schema=item.get("inputSchema"))
             if self.registry:
                 self.registry.register(ext)
             items.append(ext)
