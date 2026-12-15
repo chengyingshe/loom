@@ -143,6 +143,22 @@ describe('isCanvasDirty', () => {
     };
     expect(isCanvasDirty(withEdge, emptyLayout, base, emptyLayout)).toBe(true);
   });
+
+  it('returns false when canvas matches a previously loaded template (no edits)', () => {
+    // Simulates: load template A → set lastSaved = A → check dirty before loading B.
+    // The canvas still shows A unchanged, so it must NOT be dirty.
+    const loadedSpec = getTemplate('research')!.spec;
+    const loadedLayout = getTemplate('research')!.layout;
+    expect(isCanvasDirty(loadedSpec, loadedLayout, loadedSpec, loadedLayout)).toBe(false);
+  });
+
+  it('returns true when canvas was modified after loading a template', () => {
+    // Load template → snapshot → user edits → dirty.
+    const loadedSpec = getTemplate('data-pipeline')!.spec;
+    const loadedLayout = getTemplate('data-pipeline')!.layout;
+    const editedSpec: WorkflowSpec = { ...loadedSpec, description: 'user changed this' };
+    expect(isCanvasDirty(editedSpec, loadedLayout, loadedSpec, loadedLayout)).toBe(true);
+  });
 });
 
 // --- loadTemplate with isDirty guard ----------------------------------------

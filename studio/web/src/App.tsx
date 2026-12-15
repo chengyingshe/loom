@@ -182,9 +182,9 @@ function App() {
     setLayout(result.layout);
     refreshFlow(result.spec, result.layout);
     setSid(null);
-    // Reset persisted snapshot — template is unsaved until user saves.
-    setLastSavedSpec(null);
-    setLastSavedLayout(null);
+    // Snapshot the loaded template so switching templates without edits is clean.
+    setLastSavedSpec(structuredClone(result.spec));
+    setLastSavedLayout(structuredClone(result.layout));
     setMessage(`Loaded template: ${result.spec.name}`);
   };
 
@@ -232,6 +232,9 @@ function App() {
       setLayout(payload.layout || {});
       refreshFlow(payload.spec, payload.layout || {});
       setSid(payload.id);
+      // Snapshot imported content so dirty detection starts from the import baseline.
+      setLastSavedSpec(structuredClone(payload.spec));
+      setLastSavedLayout(structuredClone(payload.layout || {}));
       const warnings = payload.report?.warnings?.length ?? 0;
       setMessage(`Imported ${payload.spec.nodes.length} nodes / ${payload.spec.edges?.length ?? 0} edges${warnings ? ` (${warnings} warnings)` : ''}`);
     } catch (error) {
