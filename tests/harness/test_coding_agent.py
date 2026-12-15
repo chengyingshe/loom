@@ -89,3 +89,21 @@ def test_research_sources_are_readable_tools():
     agent = research_agent(model=ScriptedModel(["ok"]), sources=["docs/a", "https://example.test"])
     names = {tool.name for tool in agent.loop.registry._tools.values()}
     assert "list_sources" in names and "read_source" in names
+
+
+def test_research_reads_local_file_and_marks_non_file_unavailable(tmp_path):
+    from loom import research_agent
+    source = tmp_path / "source.txt"
+    source.write_text("real source")
+    agent = research_agent(model=ScriptedModel(["ok"]), sources=[str(source), "https://example.test"])
+    read = agent.loop.registry.get("read_source")
+    assert read.function(source=str(source))["content"] == "real source"
+    assert "unavailable" in read.function(source="https://example.test")["content"]
+
+
+def test_research_source_size_limit(tmp_path):
+    source = tmp_path / "large.txt"
+    source.write_text("0123456789")
+    agent = research_agent(model=ScriptedModel(["ok"]), sources=[str(source)], max_source_bytes=4)
+    result = agent.loop.registry.get("read_source").function(source=str(source))
+    assert "unavailable" in result["content"]

@@ -8,6 +8,8 @@ All notable changes to LOOM are documented here.
 - `simple_agent` is now a minimal core stack; `deep_agent` retains the full middleware stack.
 - `Agent.as_tool` now accepts optional parent-ledger delegation: child steps/tokens/cost are capped from parent remaining budget and reconciled once; write-capable child delegates require approval and return structured denial envelopes; child middleware is isolated. These are additive compatibility hooks.
 - `research_agent.read_source` reads existing local files; non-file registrations return an explicit unavailable-content response rather than pretending the source identifier is content.
+- `Agent.as_tool.allowlist` narrows child-visible tools without widening permissions; `max_depth/depth` reject recursive delegation beyond the configured bound; the envelope fields provide stable success, stopped, denied, and error shapes; each child gets a fresh middleware/context stack; the delegate schema requires `task`; and `parent_ledger` caps and reconciles child steps/tokens/cost. These additions preserve old calls when omitted, while enabling explicit parent budgeting and approval boundaries.
+- `coding_agent(workspace=...)` now constrains the default local sandbox to that workspace; callers using a custom sandbox retain full control.
 
 ## 0.0.6 — 2026-12-15
 

@@ -38,7 +38,7 @@ def simple_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT, mid
 def deep_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT, workspace=None, subagents=(), middleware=()):
     return _build(model, tools, budget, policy, middleware, workspace=workspace, subagents=subagents)
 
-def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMode.DEFAULT, middleware=()):
+def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), max_source_bytes=64_000):
     source_list = list(sources)
     def list_sources() -> list[str]:
         return list(source_list)
@@ -47,6 +47,8 @@ def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMod
             raise ValueError(f"source not registered: {source}")
         path = Path(source)
         if path.is_file():
+            if path.stat().st_size > max_source_bytes:
+                return {"source": source, "content": "source exceeds configured size limit; unavailable"}
             return {"source": source, "content": path.read_text()}
         return {"source": source, "content": "registered source has no local file; content unavailable"}
     source_tools = [
@@ -55,10 +57,10 @@ def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMod
     ]
     return _build(model, [*source_tools, *tools], budget, policy, middleware)
 
-def coding_agent(*, model, tools=(), sandbox=None, budget=None, policy=PolicyMode.DEFAULT, middleware=()):
+def coding_agent(*, model, tools=(), sandbox=None, workspace=None, budget=None, policy=PolicyMode.DEFAULT, middleware=()):
     """Build an agent with approval-gated sandbox command and file tools."""
     if sandbox is None:
-        sandbox = LocalSandbox()
+        sandbox = LocalSandbox([workspace] if workspace is not None else [])
 
     async def run_command(command: list[str], cwd: str | None = None) -> dict[str, Any]:
         try:

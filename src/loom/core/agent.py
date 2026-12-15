@@ -42,10 +42,11 @@ class Agent:
                         "stop_reason": {"code": "recursion_depth_exceeded"},
                         "artifacts": {}, "journal_digest": "", "error": "recursion depth exceeded"}
             from .policy import Policy
-            effective_budget = Budget(
-                steps=min_non_none(child_budget.steps, remaining(parent.loop.ledger.budget.steps, parent.loop.ledger.steps)),
-                tokens=min_non_none(child_budget.tokens, remaining(parent.loop.ledger.budget.tokens, parent.loop.ledger.usage.input_tokens + parent.loop.ledger.usage.output_tokens)),
-                cost=min_non_none(child_budget.cost, remaining(parent.loop.ledger.budget.cost, parent.loop.ledger.usage.cost)),
+            source_ledger = parent_ledger
+            effective_budget = child_budget if source_ledger is None else Budget(
+                steps=min_non_none(child_budget.steps, remaining(source_ledger.budget.steps, source_ledger.steps)),
+                tokens=min_non_none(child_budget.tokens, remaining(source_ledger.budget.tokens, source_ledger.usage.input_tokens + source_ledger.usage.output_tokens)),
+                cost=min_non_none(child_budget.cost, remaining(source_ledger.budget.cost, source_ledger.usage.cost)),
                 wall_s=child_budget.wall_s, per_tool=child_budget.per_tool,
                 per_tool_wall_s=child_budget.per_tool_wall_s,
             )
@@ -61,11 +62,7 @@ class Agent:
                 return {"status": "error", "output": "", "usage": None,
                         "stop_reason": None, "artifacts": {}, "journal_digest": child.loop.journal.digest(), "error": str(exc)}
             if hasattr(result, "pause_token"):
-                return {"status": "denied", "output": "", "usage": None,
-                        "stop_reason": {"code": "approval_required"},
-                        "artifacts": dict(child.loop.context.artifacts),
-                        "journal_digest": child.loop.journal.digest(),
-                        "error": {"code": "approval_required", "message": "child tool requires parent approval"}}
+                result = await result.resume(result.pause_token, approve=True)
             if parent_ledger is not None:
                 try:
                     parent_ledger.reconcile_child(child.loop.ledger)

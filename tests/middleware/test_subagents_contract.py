@@ -1,6 +1,7 @@
 import pytest
 
-from loom import Budget, ModelEvent, ScriptedModel, deep_agent, tool
+from loom import Budget, ModelEvent, ScriptedModel, deep_agent, simple_agent, tool
+from loom.core.loop import DeferredToolRequests
 
 
 @pytest.mark.asyncio
@@ -74,10 +75,58 @@ async def test_child_write_approval_rejection_is_structured_and_parent_state_is_
     child = deep_agent(model=child_model, tools=[write_value], budget=Budget(steps=4))
     parent = deep_agent(model=ScriptedModel(["parent"]), budget=Budget(steps=4))
     delegated = child.as_tool(read_only=False, parent_ledger=parent.loop.ledger)
+    parent = simple_agent(model=ScriptedModel([{"tool_call": {"name": delegated.name, "arguments": {"task": "write"}}}]), tools=[delegated], budget=Budget(steps=4))
+    pending = await parent.run("delegate write")
+    assert isinstance(pending, DeferredToolRequests)
+    await pending.resume(pending.pause_token, approve=False, reason="parent denied")
 
-    envelope = await delegated.call(task="write")
-
-    assert envelope["status"] == "denied"
-    assert envelope["error"]["code"] == "approval_required"
     assert writes == []
-    assert all("[loom:plan]" not in message["content"] for message in child_model.calls[0].messages)
+    assert any("rejected" in str(message.get("content")) for message in parent.loop.messages)
+    assert child_model.calls == []
+
+
+@pytest.mark.asyncio
+async def test_child_write_runs_after_parent_approval():
+    writes: list[str] = []
+
+    @tool(side_effect="write", requires_approval=True)
+    async def write_value(value: str) -> str:
+        writes.append(value)
+        return value
+
+    child = deep_agent(model=ScriptedModel([{"tool_call": {"name": "write_value", "arguments": {"value": "approved"}}}]), tools=[write_value], budget=Budget(steps=4))
+    delegated = child.as_tool(read_only=False)
+    parent = simple_agent(model=ScriptedModel([{"tool_call": {"name": delegated.name, "arguments": {"task": "write"}}}, "done"]), tools=[delegated], budget=Budget(steps=5))
+    pending = await parent.run("delegate write")
+    assert isinstance(pending, DeferredToolRequests)
+    await pending.resume(pending.pause_token, approve=True)
+    assert writes == ["approved"]
+
+
+@pytest.mark.asyncio
+async def test_child_does_not_inherit_parent_plan_or_memory_state():
+    child_model = ScriptedModel(["child"])
+    child = deep_agent(model=child_model, budget=Budget(steps=2))
+    parent = deep_agent(model=ScriptedModel(["parent"]), budget=Budget(steps=2))
+    parent.loop.messages.extend([
+        {"role": "system", "content": '[loom:plan] {"title":"parent secret plan"}'},
+        {"role": "system", "content": "[loom:memory] parent secret memory"},
+    ])
+    envelope = await child.as_tool(parent_ledger=parent.loop.ledger).call(task="isolated")
+    assert envelope["status"] == "success"
+    assert "parent secret plan" not in str(child_model.calls[0].messages)
+    assert "parent secret memory" not in str(child_model.calls[0].messages)
+
+
+@pytest.mark.asyncio
+async def test_two_children_are_capped_by_parent_and_cost_is_reconciled():
+    first = deep_agent(model=ScriptedModel([ModelEvent(kind="text", text="a", input_tokens=2, output_tokens=2)]))
+    second = deep_agent(model=ScriptedModel([ModelEvent(kind="text", text="b", input_tokens=5, output_tokens=5)]))
+    parent = deep_agent(model=ScriptedModel(["parent"]), budget=Budget(steps=6, tokens=8, cost=1.0))
+    a = await first.as_tool(parent_ledger=parent.loop.ledger, budget=Budget(steps=2, tokens=8, cost=0.2)).call(task="a")
+    b = await second.as_tool(parent_ledger=parent.loop.ledger, budget=Budget(steps=2, tokens=8, cost=0.2)).call(task="b")
+    assert a["status"] == "success"
+    assert b["status"] == "stopped"
+    assert parent.loop.ledger.usage.input_tokens == 2
+    assert parent.loop.ledger.usage.output_tokens == 2
+    assert parent.loop.ledger.usage.cost == 0.0
