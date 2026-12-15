@@ -10,13 +10,16 @@ import {
 import {
   PALETTE_TYPES, decideApproval, downloadText, exportWorkflow, importBuilderSource,
   journalRows, listApprovals, nodeStatuses, replayRun, startRun,
+  stepRun, resumeRun, startSteppedRun,
   type Approval, type JournalEvent, type JournalRow,
 } from './studio';
 import {
   createDebugState, stepForward, stepBackward, toggleBreakpoint,
   cursorEvents, nodeInputsAtCursor, nodeOutputsAtCursor,
   isPausedAtBreakpoint, resumeFromBreakpoint,
-  type DebugState,
+  createSteppedRunState, updateSteppedState, toggleSteppedBreakpoint,
+  breakpointNodeId,
+  type DebugState, type SteppedRunState,
 } from './debug';
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
@@ -48,6 +51,8 @@ function App() {
   const [lastSavedLayout, setLastSavedLayout] = useState<Layout | null>(null);
   // Debug state for cursor-based journal replay.
   const [debug, setDebug] = useState<DebugState>(createDebugState([]));
+  // Real API-backed stepping state.
+  const [stepped, setStepped] = useState<SteppedRunState>(createSteppedRunState());
 
   useEffect(() => {
     fetch(`${API}/registry`)
@@ -311,7 +316,50 @@ function App() {
     }
   };
 
-  // Debug stepping handlers
+  // Real API-backed stepping handlers
+  const handleStepForward = async () => {
+    if (!stepped.runId) return;
+    try {
+      const response = await stepRun(stepped.runId);
+      setStepped((prev) => updateSteppedState(prev, response));
+      applyJournal(journalRows(response), response.events);
+      setMessage(`Step → ${response.status}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Step failed');
+    }
+  };
+  const handleResume = async () => {
+    if (!stepped.runId) return;
+    try {
+      const response = await resumeRun(stepped.runId);
+      setStepped((prev) => updateSteppedState(prev, response));
+      applyJournal(journalRows(response), response.events);
+      setMessage(`Resumed → ${response.status}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Resume failed');
+    }
+  };
+  const handleToggleBreakpoint = (nodeId: string) => {
+    setStepped((prev) => toggleSteppedBreakpoint(prev, nodeId));
+  };
+  // Start a stepped run (replaces the old "Run saved workflow" for debug mode)
+  const runSteppedWorkflow = async () => {
+    try {
+      const id = sid ?? await persist();
+      if (!id) throw new Error('Save the workflow before running');
+      const bpList = Array.from(stepped.breakpoints);
+      const response = await startSteppedRun(id, {}, bpList);
+      setRunId(response.id);
+      setStepped((prev) => updateSteppedState(prev, response));
+      applyJournal(journalRows(response), response.events);
+      setMessage(`Stepped run ${response.status}${response.stop_reason ? `: ${response.stop_reason}` : ''}`);
+      await loadApprovals();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Stepped run failed');
+    }
+  };
+
+  // Cursor replay handlers (for viewing historical journal data)
   const debugStepForward = () => {
     setDebug((prev) => {
       const next = stepForward(prev);
@@ -330,17 +378,14 @@ function App() {
       return next;
     });
   };
-  const debugToggleBreakpoint = (nodeId: string) => {
-    setDebug((prev) => toggleBreakpoint(prev, nodeId));
-  };
-  const debugResume = () => {
-    setDebug((prev) => resumeFromBreakpoint(prev));
-  };
 
-  const debugOutputs = nodeOutputsAtCursor(debug);
-  const debugInputs = nodeInputsAtCursor(debug);
-  const debugNodeId = debug.cursor >= 0 && debug.cursor < debug.events.length
-    ? String(debug.events[debug.cursor].activation_id ?? debug.events[debug.cursor].node_id ?? '')
+  // I/O display uses stepped state when active, else cursor
+  const activeEvents = stepped.lastResponse?.events ?? [];
+  const lastCompletedEvent = activeEvents.filter((e) => e.kind === 'node_completed').pop();
+  const debugOutputs = (lastCompletedEvent?.outputs ?? {}) as Record<string, unknown>;
+  const debugInputs = (lastCompletedEvent?.inputs ?? {}) as Record<string, unknown>;
+  const debugNodeId = lastCompletedEvent
+    ? String(lastCompletedEvent.activation_id ?? lastCompletedEvent.node_id ?? '')
     : '';
 
   const propertyTypes = selected
@@ -464,24 +509,31 @@ function App() {
             </form>
           ) : <p>Select a node to edit it.</p>}
           <section className="journal-panel" aria-labelledby="journal-title">
-            <h2 id="journal-title">Journal replay</h2>
+            <h2 id="journal-title">Journal &amp; Debug</h2>
             <label htmlFor="run-id">Run ID</label>
             <input id="run-id" value={runId} onChange={(event) => setRunId(event.target.value)} />
             <div className="journal-actions">
-              <button type="button" onClick={runWorkflow}>Run saved workflow</button>
+              <button type="button" onClick={runWorkflow}>Run full</button>
+              <button type="button" onClick={runSteppedWorkflow}>Step mode</button>
               <button type="button" onClick={loadJournal}>Replay</button>
             </div>
-            {debug.events.length > 0 && (
+            {/* Real API-backed stepping controls */}
+            {stepped.runId && stepped.isPaused && (
               <div className="debug-controls" role="toolbar" aria-label="Debug stepping controls">
-                <button type="button" onClick={debugStepBackward} disabled={debug.cursor <= -1} aria-label="Step backward">◀ Step</button>
                 <span className="debug-cursor" aria-live="polite">
-                  {debug.cursor + 1} / {debug.events.length}
-                  {isPausedAtBreakpoint(debug) && <strong className="debug-paused"> ⏸ Breakpoint</strong>}
+                  Status: <strong>{stepped.status}</strong>
+                  {stepped.status === 'breakpoint' && <strong className="debug-paused"> ⏸ Breakpoint</strong>}
                 </span>
-                <button type="button" onClick={debugStepForward} disabled={debug.cursor >= debug.events.length - 1} aria-label="Step forward">Step ▶</button>
-                {isPausedAtBreakpoint(debug) && (
-                  <button type="button" className="debug-resume" onClick={debugResume}>▶ Resume</button>
-                )}
+                <button type="button" onClick={handleStepForward}>Step ▶</button>
+                <button type="button" className="debug-resume" onClick={handleResume}>▶ Resume all</button>
+              </div>
+            )}
+            {/* Cursor replay controls for historical journal viewing */}
+            {debug.events.length > 0 && !stepped.runId && (
+              <div className="debug-controls" role="toolbar" aria-label="Cursor replay controls">
+                <button type="button" onClick={debugStepBackward} disabled={debug.cursor <= -1} aria-label="Step backward">◀ Prev</button>
+                <span className="debug-cursor" aria-live="polite">{debug.cursor + 1} / {debug.events.length}</span>
+                <button type="button" onClick={debugStepForward} disabled={debug.cursor >= debug.events.length - 1} aria-label="Step forward">Next ▶</button>
               </div>
             )}
             <ol className="journal">
@@ -489,7 +541,7 @@ function App() {
                 <li key={`${row.nodeId}-${row.seq ?? index}`}>
                   <button
                     type="button"
-                    className={`journal-row status-${row.status}${row.approval ? ' approval' : ''}${debug.breakpoints.has(row.nodeId) ? ' has-breakpoint' : ''}`}
+                    className={`journal-row status-${row.status}${row.approval ? ' approval' : ''}${stepped.breakpoints.has(row.nodeId) ? ' has-breakpoint' : ''}`}
                     aria-current={row.status === 'running' || row.status === 'retry' ? 'step' : undefined}
                     onClick={() => row.nodeId && selectNode(row.nodeId)}
                   >
@@ -500,17 +552,17 @@ function App() {
                     {row.nodeId && (
                       <button
                         type="button"
-                        className={`breakpoint-toggle${debug.breakpoints.has(row.nodeId) ? ' active' : ''}`}
-                        title={debug.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint'}
-                        aria-pressed={debug.breakpoints.has(row.nodeId)}
-                        onClick={(e) => { e.stopPropagation(); debugToggleBreakpoint(row.nodeId); }}
+                        className={`breakpoint-toggle${stepped.breakpoints.has(row.nodeId) ? ' active' : ''}`}
+                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint'}
+                        aria-pressed={stepped.breakpoints.has(row.nodeId)}
+                        onClick={(e) => { e.stopPropagation(); handleToggleBreakpoint(row.nodeId); }}
                       >●</button>
                     )}
                   </button>
                 </li>
               ))}
             </ol>
-            {debug.cursor >= 0 && debugNodeId && (
+            {debugNodeId && (
               <details className="debug-io" open>
                 <summary>Node I/O: <strong>{debugNodeId}</strong></summary>
                 <div className="debug-io-section">

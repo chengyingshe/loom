@@ -80,6 +80,24 @@ export function replayRun(runId: string, fetcher: Fetcher = fetch, body: ReplayR
   }, fetcher);
 }
 
+export function stepRun(runId: string, fetcher: Fetcher = fetch) {
+  return jsonRequest<RunResponse>(`/api/runs/${encodeURIComponent(runId)}/step`, {
+    method: 'POST', headers: jsonHeaders, body: JSON.stringify({}),
+  }, fetcher);
+}
+
+export function resumeRun(runId: string, fetcher: Fetcher = fetch) {
+  return jsonRequest<RunResponse>(`/api/runs/${encodeURIComponent(runId)}/resume`, {
+    method: 'POST', headers: jsonHeaders, body: JSON.stringify({}),
+  }, fetcher);
+}
+
+export function startSteppedRun(specId: string, inputs: Record<string, unknown> = {}, breakpoints: string[] = [], fetcher: Fetcher = fetch) {
+  return jsonRequest<RunResponse>(`/api/specs/${encodeURIComponent(specId)}/runs`, {
+    method: 'POST', headers: jsonHeaders, body: JSON.stringify({ inputs, stepped: true, breakpoints }),
+  }, fetcher);
+}
+
 export function listApprovals(fetcher: Fetcher = fetch) {
   return jsonRequest<Approval[]>('/api/approvals', { method: 'GET' }, fetcher);
 }
@@ -108,6 +126,7 @@ function eventStatus(event: JournalEvent): string {
     case 'node_timeout': return 'failed';
     case 'node_cancelled': return 'cancelled';
     case 'node_skipped': return 'skipped';
+    case 'breakpoint_hit': return 'paused';
     default: return kind;
   }
 }

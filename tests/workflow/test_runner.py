@@ -115,3 +115,71 @@ async def test_file_checkpoint_round_trip(tmp_path):
     result = await Runner(spec(nodes), FileCheckpointStore(tmp_path)).run(run_id="one")
     assert result.status == "completed"
     assert (tmp_path / "one.jsonl").exists()
+
+
+# --- M3: Real step / breakpoint semantics ---
+
+@pytest.mark.asyncio
+async def test_step_after_executes_exactly_one_activation():
+    """stop_after=1 runs exactly one node activation then pauses."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"), NodeBase(id="c", type="agent")]
+    edges = [EdgeSpec(source="a", target="b"), EdgeSpec(source="b", target="c")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    # Step 1: execute only 'a'
+    r1 = await runner.run(run_id="step", stop_after=1)
+    assert r1.status == "stepped"
+    assert calls == ["a"]
+    assert len([e for e in r1.events if e["kind"] == "node_completed"]) == 1
+    # Step 2: resume and execute only 'b'
+    r2 = await runner.run(run_id="step", stop_after=1)
+    assert r2.status == "stepped"
+    assert calls == ["a", "b"]
+    # Step 3: resume and execute 'c' — last node, should complete
+    r3 = await runner.run(run_id="step", stop_after=1)
+    assert r3.status == "completed"
+    assert calls == ["a", "b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_stop_nodes_pauses_before_target_node():
+    """stop_nodes={'b'} runs 'a' then pauses before executing 'b'."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"), NodeBase(id="c", type="agent")]
+    edges = [EdgeSpec(source="a", target="b"), EdgeSpec(source="b", target="c")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    r1 = await runner.run(run_id="bp", stop_nodes={"b"})
+    assert r1.status == "breakpoint"
+    assert calls == ["a"]
+    assert r1.stop_reason == "breakpoint:b"
+    # Resume without breakpoints: should run b and c to completion
+    r2 = await runner.run(run_id="bp")
+    assert r2.status == "completed"
+    assert calls == ["a", "b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_breakpoint_resume_does_not_rerun_completed_nodes():
+    """After breakpoint pause, resume must not re-execute already-done nodes."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent")]
+    edges = [EdgeSpec(source="a", target="b")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    r1 = await runner.run(run_id="bp2", stop_nodes={"b"})
+    assert r1.status == "breakpoint"
+    assert calls == ["a"]
+    r2 = await runner.run(run_id="bp2")
+    assert r2.status == "completed"
+    assert calls == ["a", "b"]  # 'a' NOT re-executed

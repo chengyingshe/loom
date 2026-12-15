@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from loom.studio.importer import import_source
 from loom.workflow.canonical import spec_hash
+from loom.workflow.checkpoint import MemoryCheckpointStore
 from loom.workflow.runner import Runner
 from loom.workflow.spec import WorkflowSpec
 from loom.workflow.validate import validate
@@ -28,6 +29,8 @@ class SpecIn(BaseModel):
 
 class RunIn(BaseModel):
     inputs: dict = {}
+    stepped: bool = False
+    breakpoints: list[str] = []
 
 class ApprovalIn(BaseModel):
     decision: str  # approve | reject
@@ -60,6 +63,9 @@ def _export_payload(spec: WorkflowSpec) -> dict:
 def create_app(db_path: str = "studio.db") -> FastAPI:
     app = FastAPI(title="LOOM Studio")
     lock = threading.Lock()
+    # Shared in-memory checkpoint store for stepped/breakpoint runs.
+    # Persists across API calls within the same app instance.
+    _checkpoint_store = MemoryCheckpointStore()
     db = sqlite3.connect(db_path, check_same_thread=False)
     db.row_factory = sqlite3.Row
     db.executescript("""
@@ -147,7 +153,10 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
     async def run_spec(sid: str, body: RunIn):
         row = get_spec(sid); spec = WorkflowSpec.model_validate(row["spec"])
         rid = uuid.uuid4().hex[:12]
-        result = await Runner(spec).run(body.inputs, run_id=rid)
+        stop_after = 1 if body.stepped else None
+        stop_nodes = set(body.breakpoints) if body.breakpoints else None
+        result = await Runner(spec, _checkpoint_store).run(body.inputs, run_id=rid,
+                                                           stop_after=stop_after, stop_nodes=stop_nodes)
         payload = {"status": result.status, "state": result.state, "events": result.events,
                    "stop_reason": result.stop_reason, "hash": result.canonical_hash}
         q("INSERT INTO runs VALUES(?,?,?,?)", rid, sid, result.status, json.dumps(payload, default=str))
@@ -179,6 +188,32 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         return {"id": rid, "status": result.status, "state": result.state,
                 "events": result.events, "stop_reason": result.stop_reason,
                 "hash": result.canonical_hash}
+
+    @app.post("/api/runs/{rid}/step")
+    async def step_run(rid: str):
+        """Execute exactly one more activation from a stepped/breakpoint run."""
+        row = get_run(rid)
+        spec_row = get_spec(row["spec_id"])
+        spec = WorkflowSpec.model_validate(spec_row["spec"])
+        result = await Runner(spec, _checkpoint_store).run(run_id=rid, stop_after=1)
+        payload = {"status": result.status, "state": result.state, "events": result.events,
+                   "stop_reason": result.stop_reason, "hash": result.canonical_hash}
+        q("UPDATE runs SET status=?,result=? WHERE id=?",
+          result.status, json.dumps(payload, default=str), rid)
+        return {"id": rid, **payload}
+
+    @app.post("/api/runs/{rid}/resume")
+    async def resume_run(rid: str):
+        """Resume a breakpoint/stepped run to completion (no stop constraints)."""
+        row = get_run(rid)
+        spec_row = get_spec(row["spec_id"])
+        spec = WorkflowSpec.model_validate(spec_row["spec"])
+        result = await Runner(spec, _checkpoint_store).run(run_id=rid)
+        payload = {"status": result.status, "state": result.state, "events": result.events,
+                   "stop_reason": result.stop_reason, "hash": result.canonical_hash}
+        q("UPDATE runs SET status=?,result=? WHERE id=?",
+          result.status, json.dumps(payload, default=str), rid)
+        return {"id": rid, **payload}
 
     @app.get("/api/approvals")
     def list_approvals():

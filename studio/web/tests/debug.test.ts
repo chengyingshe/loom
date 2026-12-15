@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   journalRows,
   nodeStatuses,
+  stepRun,
+  resumeRun,
+  startSteppedRun,
   type JournalEvent,
   type JournalRow,
+  type RunResponse,
 } from '../src/studio';
 import {
   createDebugState,
@@ -15,7 +19,12 @@ import {
   nodeOutputsAtCursor,
   isPausedAtBreakpoint,
   resumeFromBreakpoint,
+  createSteppedRunState,
+  updateSteppedState,
+  toggleSteppedBreakpoint,
+  breakpointNodeId,
   type DebugState,
+  type SteppedRunState,
 } from '../src/debug';
 
 // Real-shaped journal events matching backend activation event schema.
@@ -187,5 +196,113 @@ describe('debug state integrates with existing journalRows/nodeStatuses', () => 
     const statuses2 = nodeStatuses(rows2);
     expect(statuses2.start).toBe('completed');
     expect(statuses2.transform).toBe('completed');
+  });
+});
+
+// --- Real API-backed stepping state ---
+
+describe('stepped run state', () => {
+  it('creates initial stepped state', () => {
+    const state = createSteppedRunState();
+    expect(state.runId).toBe('');
+    expect(state.isPaused).toBe(false);
+    expect(state.status).toBe('idle');
+    expect(state.breakpoints).toEqual(new Set());
+  });
+
+  it('updates state from stepped response', () => {
+    const response: RunResponse = {
+      id: 'run-1', status: 'stepped',
+      events: [{ seq: 0, kind: 'node_completed', activation_id: 'a', outputs: { ok: true } }],
+      stop_reason: 'step_limit:1',
+    };
+    const state = updateSteppedState(createSteppedRunState(), response);
+    expect(state.runId).toBe('run-1');
+    expect(state.isPaused).toBe(true);
+    expect(state.status).toBe('stepped');
+    expect(state.lastResponse).toBe(response);
+  });
+
+  it('updates state from breakpoint response', () => {
+    const response: RunResponse = {
+      id: 'run-2', status: 'breakpoint',
+      events: [
+        { seq: 0, kind: 'node_completed', activation_id: 'a', outputs: {} },
+        { seq: 1, kind: 'breakpoint_hit', node_id: 'b' },
+      ],
+      stop_reason: 'breakpoint:b',
+    };
+    const state = updateSteppedState(createSteppedRunState(), response);
+    expect(state.isPaused).toBe(true);
+    expect(state.status).toBe('breakpoint');
+  });
+
+  it('marks completed response as not paused', () => {
+    const response: RunResponse = { id: 'run-3', status: 'completed', events: [], stop_reason: null };
+    const prev = { ...createSteppedRunState(), isPaused: true, status: 'stepped' };
+    const state = updateSteppedState(prev, response);
+    expect(state.isPaused).toBe(false);
+    expect(state.status).toBe('completed');
+  });
+
+  it('toggles breakpoints on stepped state', () => {
+    let state = createSteppedRunState();
+    state = toggleSteppedBreakpoint(state, 'node-x');
+    expect(state.breakpoints.has('node-x')).toBe(true);
+    state = toggleSteppedBreakpoint(state, 'node-x');
+    expect(state.breakpoints.has('node-x')).toBe(false);
+  });
+});
+
+describe('breakpoint node ID extraction', () => {
+  it('extracts node ID from breakpoint stop_reason', () => {
+    const response: RunResponse = { id: 'r', status: 'breakpoint', stop_reason: 'breakpoint:my-node', events: [] };
+    expect(breakpointNodeId(response)).toBe('my-node');
+  });
+
+  it('falls back to breakpoint_hit event', () => {
+    const response: RunResponse = {
+      id: 'r', status: 'breakpoint', stop_reason: null,
+      events: [{ seq: 0, kind: 'breakpoint_hit', node_id: 'fallback-node' }],
+    };
+    expect(breakpointNodeId(response)).toBe('fallback-node');
+  });
+
+  it('returns null for non-breakpoint responses', () => {
+    const response: RunResponse = { id: 'r', status: 'stepped', stop_reason: 'step_limit:1', events: [] };
+    expect(breakpointNodeId(response)).toBeNull();
+  });
+});
+
+describe('step/resume API functions', () => {
+  it('stepRun calls POST /api/runs/{id}/step', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'r1', status: 'stepped', events: [] }), { status: 200 }));
+    await stepRun('r1', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/runs/r1/step', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('resumeRun calls POST /api/runs/{id}/resume', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'r1', status: 'completed', events: [] }), { status: 200 }));
+    await resumeRun('r1', fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/runs/r1/resume', expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('startSteppedRun sends stepped:true and breakpoints', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'r1', status: 'stepped', events: [] }), { status: 200 }));
+    await startSteppedRun('spec-1', {}, ['node-b'], fetcher);
+    expect(fetcher).toHaveBeenCalledWith('/api/specs/spec-1/runs', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ inputs: {}, stepped: true, breakpoints: ['node-b'] }),
+    }));
+  });
+});
+
+describe('breakpoint_hit event maps to paused status', () => {
+  it('maps breakpoint_hit kind to paused in journalRows', () => {
+    const rows = journalRows({ events: [
+      { seq: 0, kind: 'breakpoint_hit', node_id: 'check' },
+    ] });
+    expect(rows[0].status).toBe('paused');
+    expect(nodeStatuses(rows)).toEqual({ check: 'paused' });
   });
 });
