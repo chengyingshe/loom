@@ -33,6 +33,6 @@
 
 ### 验证
 
-- [ ] `uv run pytest -q`
-- [ ] `uv run ruff check src tests`
-- [ ] 记录测试总数、跳过项和已知缺口。
+- [x] `./.venv/bin/pytest -q` — 311 passed, 5 skipped, 3 warnings。
+- [x] `./.venv/bin/ruff check src tests` — All checks passed。
+- [x] 跳过项为现有环境/集成条件测试；未引入真实模型、网络或长 sleep 依赖。

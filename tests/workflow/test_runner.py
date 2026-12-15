@@ -42,6 +42,72 @@ async def test_any_join_cancels_unfinished_branches():
     assert any(event["kind"] == "node_cancelled" and event["node_id"] == "b" for event in result.events)
 
 @pytest.mark.asyncio
+async def test_quorum_cancels_unfinished_and_skipped_branch_counts_as_terminal():
+    nodes = [NodeBase(id="a", type="rule", when="False"), NodeBase(id="b", type="rule"),
+             NodeBase(id="c", type="rule"), NodeBase(id="join", type="parallel", config={"_join": "join", "join": "quorum", "quorum": 2}),
+             NodeBase(id="done", type="rule", config={"expr": True})]
+    edges = [EdgeSpec(source="a", target="join"), EdgeSpec(source="b", target="join"), EdgeSpec(source="c", target="join"), EdgeSpec(source="join", target="done")]
+    result = await Runner(spec(nodes, edges)).run()
+    assert result.status == "completed"
+    assert result.outputs["a"] == {"skipped": True}
+    assert result.outputs["c"] == {"cancelled": True}
+    assert result.outputs["done"]["value"] is True
+
+@pytest.mark.asyncio
+async def test_retry_edge_restarts_completed_downstream_and_checkpoint_keeps_counts():
+    store = MemoryCheckpointStore()
+    calls = []
+    nodes = [NodeBase(id="work", type="agent", config={"result": {"writes": {"work": 1}}}), NodeBase(id="gate", type="gate", config={"checks": [{"expr": False}], "on_fail": "retry", "max_retries": 1}), NodeBase(id="down", type="agent", config={"result": {"writes": {"down": 1}}})]
+    edges = [EdgeSpec(source="work", target="gate"), EdgeSpec(source="gate", target="work", kind="retry"), EdgeSpec(source="gate", target="down"), EdgeSpec(source="down", target="gate", kind="retry")]
+    def execute(node, state, inputs):
+        calls.append(node.id)
+        if node.id == "gate" and calls.count("gate") == 1:
+            return {"retry_requested": True, "max_retries": 1}
+        return {"writes": {node.id: 1}} if node.id != "gate" else {}
+    result = await Runner(spec(nodes, edges), store, execute).run(run_id="retry")
+    assert result.status == "completed"
+    assert [event["attempt"] for event in result.events if event["kind"] == "node_retry"] == [1]
+    assert calls == ["work", "gate", "work", "gate", "down"]
+
+
+@pytest.mark.asyncio
+async def test_forced_ready_retry_checkpoint_is_honored_on_resume():
+    store = MemoryCheckpointStore()
+    calls = []
+    nodes = [NodeBase(id="work", type="agent"), NodeBase(id="gate", type="gate", config={"on_fail": "retry", "max_retries": 1}), NodeBase(id="done", type="agent")]
+    edges = [EdgeSpec(source="work", target="gate"), EdgeSpec(source="gate", target="work", kind="retry"), EdgeSpec(source="gate", target="done")]
+    workflow = spec(nodes, edges)
+    def execute(node, state, inputs):
+        calls.append(node.id)
+        if node.id == "gate":
+            return {"retry_requested": True, "max_retries": 1} if calls.count("gate") == 1 else {"passed": True}
+        return {"writes": {node.id: 1}}
+    original_save = store.save
+    crashed = {"value": False}
+    def crash_once(run_id, snapshot):
+        original_save(run_id, snapshot)
+        if not crashed["value"] and snapshot.get("forced_ready"):
+            crashed["value"] = True
+            raise RuntimeError("crash after retry checkpoint")
+    store.save = crash_once
+    with pytest.raises(RuntimeError):
+        await Runner(workflow, store, execute).run(run_id="retry-crash")
+    store.save = original_save
+    resumed = await Runner(workflow, store, execute).run(run_id="retry-crash")
+    assert resumed.status == "completed"
+    assert calls[:2] == ["work", "gate"]
+    assert calls.count("work") == 2
+
+
+@pytest.mark.asyncio
+async def test_stopped_child_workflow_propagates_budget_exceeded():
+    child = WorkflowSpec(name="child-stop", entry="one", nodes=[NodeBase(id="one", type="agent")], budget=BudgetSpec(max_steps=1))
+    parent = WorkflowSpec(name="parent-stop", entry="child", nodes=[NodeBase(id="child", type="subworkflow", config={"spec_ref": child.model_dump()})])
+    result = await Runner(parent, executor=lambda *args: {"usage": {"steps": 2}}).run()
+    assert result.status == "stopped"
+    assert any(event["kind"] == "budget_exceeded" for event in result.events)
+
+@pytest.mark.asyncio
 async def test_gate_retry_edge_rewinds_to_target_and_respects_limit():
     calls = []
     nodes = [NodeBase(id="work", type="agent"),

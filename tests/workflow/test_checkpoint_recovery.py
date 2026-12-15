@@ -2,6 +2,7 @@ import json
 import multiprocessing
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -13,11 +14,12 @@ def make(nodes):
     return WorkflowSpec(name="recovery", entry=nodes[0].id, nodes=nodes)
 
 
-def _crash_worker(root):
+def _crash_worker(root, count_path):
     async def run():
         async def executor(node, state, inputs):
             if node.id == "slow":
                 await asyncio.sleep(5)
+            Path(count_path).write_text(Path(count_path).read_text() + node.id + "\n" if Path(count_path).exists() else node.id + "\n")
             return {"writes": {node.id: True}}
         await Runner(make([NodeBase(id="first", type="agent"), NodeBase(id="slow", type="agent")]),
                      FileCheckpointStore(root), executor).run(run_id="crash")
@@ -25,8 +27,9 @@ def _crash_worker(root):
     asyncio.run(run())
 
 
-def test_subprocess_hard_kill_resumes_from_checkpoint(tmp_path):
-    process = multiprocessing.Process(target=_crash_worker, args=(str(tmp_path),))
+def test_subprocess_hard_kill_resumes_from_checkpoint_without_rerunning_done_node(tmp_path):
+    count_path = tmp_path / "calls.txt"
+    process = multiprocessing.Process(target=_crash_worker, args=(str(tmp_path), str(count_path)))
     process.start()
     deadline = time.monotonic() + 3
     while time.monotonic() < deadline:
@@ -42,6 +45,22 @@ def test_subprocess_hard_kill_resumes_from_checkpoint(tmp_path):
     )
     assert result.status == "completed"
     assert result.state == {"first": True, "slow": True}
+    assert count_path.read_text().splitlines().count("first") == 1
+
+
+@pytest.mark.asyncio
+async def test_pending_write_without_output_pauses_for_review(tmp_path):
+    store = FileCheckpointStore(tmp_path)
+    workflow = make([NodeBase(id="write", type="skill")])
+    store.save("review", {"state": {}, "done": [], "outcomes": {}, "events": [
+        {"seq": 0, "kind": "pending_writes", "activation_id": "write", "writes": {"seen": 1}},
+    ], "canonical_hash": __import__("loom.workflow", fromlist=["spec_hash"]).spec_hash(workflow)})
+    calls = []
+    result = await Runner(workflow, store, lambda *args: calls.append(True)).run(run_id="review")
+    assert result.status == "paused"
+    assert "needs_review" in result.outputs["write"]
+    assert result.state == {"seen": 1}
+    assert calls == []
 
 
 def test_file_checkpoint_reports_corrupt_snapshot(tmp_path):

@@ -1,6 +1,7 @@
 """Append-only journal with pending writes before state merge."""
 import hashlib
 import json
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,7 +33,7 @@ class Journal:
         boundary = len(self.events) if at_seq is None else at_seq
         if not isinstance(boundary, int) or boundary < 0 or boundary > len(self.events):
             raise ValueError("fork sequence out of range")
-        prefix = [dict(event) for event in self.events[:boundary]]
+        prefix = [deepcopy(event) for event in self.events[:boundary]]
         child = Journal(prefix)
         child.append("fork", parent_run_id=run_id, parent_seq=boundary, parent_digest=self.digest())
         return child

@@ -18,7 +18,7 @@ def _capability_name(config: dict, node_type: str) -> str:
 import asyncio
 
 from .canonical import spec_hash
-from .checkpoint import CheckpointCorruptError, checkpoint_store
+from .checkpoint import CheckpointCorruptError, MemoryCheckpointStore, checkpoint_store
 from .expr import compile_expr
 from .journal import Journal
 from .registry import Registry
@@ -60,6 +60,11 @@ class Runner:
         outcomes = dict(snap.get("outcomes", {}))
         retry_counts = dict(snap.get("retry_counts", {}))
         forced_ready = set(snap.get("forced_ready", []))
+        # A retry checkpoint is taken before the forced target executes. Make
+        # the recovery invariant explicit even for stores with stale snapshots.
+        for forced_id in forced_ready:
+            done.discard(forced_id)
+            outcomes.pop(forced_id, None)
         journal = Journal(list(snap.get("events", [])))
         # Pending writes are replayed exactly once when a checkpoint was
         # captured between intent and outcome; never invoke the writer again.
@@ -86,6 +91,9 @@ class Runner:
                 pending_review = True
                 recovered_pending = True
         if recovered_pending:
+            for forced_id in forced_ready:
+                done.discard(forced_id)
+                outcomes.pop(forced_id, None)
             cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
                              "events": journal.events, "budget": snap.get("budget"),
                              "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
@@ -101,6 +109,7 @@ class Runner:
             ledger = replacement
         self._active_ledger = ledger
         self._active_journal = journal
+        self._active_run_id = run_id
         nodes = {n.id: n for n in self.spec.nodes}
         incoming = {n.id: [] for n in self.spec.nodes}
         for edge in self.spec.edges:
@@ -114,7 +123,7 @@ class Runner:
                 def ready_key(item):
                     config = item.config if isinstance(item.config, dict) else {}
                     urgent_join = item.type == "parallel" and config.get("join") in {"any", "quorum"}
-                    return (0 if urgent_join else 1, item.id)
+                    return (0 if item.id in forced_ready else (1 if urgent_join else 2), item.id)
                 node = min(ready, key=ready_key)
                 forced_ready.discard(node.id)
                 if node.when and not self._condition(node.when, state, inputs or {}, node):
@@ -155,14 +164,34 @@ class Runner:
                         if attempt < max_retries:
                             retry_counts[node.id] = attempt + 1
                             retry_targets = [e.target for e in self.spec.edges if e.source == node.id and e.kind == "retry"]
-                            for target in retry_targets:
+                            stale = set(retry_targets)
+                            changed = True
+                            while changed:
+                                changed = False
+                                for edge in self.spec.edges:
+                                    if edge.kind != "retry" and edge.source in stale and edge.target not in stale:
+                                        stale.add(edge.target)
+                                        changed = True
+                            for target in stale:
                                 done.discard(target)
                                 outcomes.pop(target, None)
-                                forced_ready.add(target)
+                                if target in retry_targets:
+                                    forced_ready.add(target)
                             journal.append("node_retry", node_id=node.id, attempt=attempt + 1)
                             cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "forced_ready": sorted(forced_ready), "canonical_hash": spec_hash(self.spec)})
                             continue
                         value = value.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})
+                    if isinstance(value, dict) and value.get("child_status") not in (None, "completed"):
+                        child_status = value["child_status"]
+                        journal.outcome(node.id, value)
+                        outcomes[node.id] = value
+                        if child_status == "stopped":
+                            journal.append("budget_exceeded", node_id=node.id, resource=value.get("error", "child budget"))
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
+                                         "events": journal.events, "budget": ledger.snapshot(),
+                                         "retry_counts": retry_counts, "forced_ready": sorted(forced_ready),
+                                         "canonical_hash": spec_hash(self.spec)})
+                        return self._result(child_status, state, run_id, journal, value.get("error", "child workflow failed"), outcomes)
                     if isinstance(value, dict) and value.get("terminal"):
                         journal.outcome(node.id, value)
                         outcomes[node.id] = value
@@ -203,7 +232,15 @@ class Runner:
                 done.add(node.id)
                 cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "forced_ready": sorted(forced_ready), "canonical_hash": spec_hash(self.spec)})
         except BudgetExceeded as exc:
+            # Release the in-flight reservation and persist progress so resume
+            # (with budget_override) neither leaks budget nor reruns done nodes.
+            if ledger.reserved:
+                ledger.release(dict(ledger.reserved), node.id)
             journal.append("budget_exceeded", resource=exc.resource if hasattr(exc, "resource") else str(exc))
+            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
+                             "events": journal.events, "budget": ledger.snapshot(),
+                             "retry_counts": retry_counts, "forced_ready": sorted(forced_ready),
+                             "canonical_hash": spec_hash(self.spec)})
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)
         return self._result("completed", state, run_id, journal, None, outcomes)
 
@@ -308,10 +345,15 @@ class Runner:
                         envelope["steps"] = child_budget.max_steps
                     if child_budget.max_tokens is not None:
                         envelope["tokens"] = child_budget.max_tokens
+                    if child_budget.max_cost_usd is not None:
+                        envelope["cost"] = child_budget.max_cost_usd
+                    if child_budget.max_wall_s is not None:
+                        envelope["wall_s"] = child_budget.max_wall_s
                 if envelope:
                     self._active_ledger.reserve(envelope, node.id)
                     self._active_journal.append("budget_reserved", node_id=node.id, amount=envelope, scope="child")
-                result = await Runner(child, self.store, executor).run(state.snapshot(), run_id=f"sub:{node.id}", budget_override=child_budget)
+                child_run_id = f"sub:{self._active_run_id}:{node.id}"
+                result = await Runner(child, self.store, executor).run(state.snapshot(), run_id=child_run_id, budget_override=child_budget)
                 if envelope:
                     actual = {}
                     for event in result.events:
@@ -320,11 +362,14 @@ class Runner:
                                 actual[key] = actual.get(key, 0) + value
                     for key, value in actual.items():
                         self._active_ledger.settle({key: value}, node.id)
-                    for key, value in envelope.items():
-                        if key not in actual:
-                            self._active_ledger.release({key: value}, node.id)
+                    unused = {key: max(0, value - actual.get(key, 0)) for key, value in envelope.items()}
+                    unused = {key: value for key, value in unused.items() if value}
+                    if unused:
+                        self._active_ledger.release(unused, node.id)
+                        self._active_journal.append("budget_released", node_id=node.id, amount=unused, scope="child")
                     self._active_journal.append("budget_settled", node_id=node.id, amount=actual, scope="child")
-                return {"status": result.status, "state": result.state, "budget": result.budget}
+                return {"status": result.status, "child_status": result.status, "state": result.state, "budget": result.budget,
+                        "error": result.stop_reason}
         if config.get("result") is not None: return config["result"]
         return {}
 
@@ -359,3 +404,48 @@ class Runner:
     def fork(self, events, *, at_seq=None):
         """Return an independent journal trajectory from an event prefix."""
         return Journal(list(events)).fork(at_seq=at_seq)
+
+    async def fork_run(self, events, *, at_seq=None, inputs=None, executor=None, run_id="fork", budget_override=None):
+        """Execute an independent branch from a journal prefix.
+
+        The parent journal is deep-copied and never mutated. Budget accounting
+        is reconstructed from the prefix's budget events; a pending write intent
+        without an outcome pauses the branch for review instead of re-executing
+        the writer.
+        """
+        journal = Journal(list(events))
+        boundary = len(journal.events) if at_seq is None else at_seq
+        if not isinstance(boundary, int) or boundary < 0 or boundary > len(journal.events):
+            raise ValueError("fork sequence out of range")
+        prefix = journal.fork(at_seq=boundary, run_id=run_id).events
+        state = build_state(self.spec, inputs or {})
+        Journal(prefix).replay_to(state)
+        done = {event.get("activation_id") for event in prefix if event.get("kind") == "node_completed"}
+        done.discard(None)
+        outcomes = {event["activation_id"]: event.get("outputs", {}) for event in prefix if event.get("kind") == "node_completed" and event.get("activation_id")}
+        pending = {event.get("activation_id") for event in prefix if event.get("kind") == "pending_writes"}
+        ledger = BudgetLedger(budget_override or self.spec.budget)
+        for event in prefix:
+            kind, amount = event.get("kind"), event.get("amount", {})
+            if kind == "budget_reserved":
+                for key, value in amount.items():
+                    ledger.reserved[key] = ledger.reserved.get(key, 0) + value
+            elif kind == "budget_settled":
+                for key, value in amount.items():
+                    ledger.used[key] = ledger.used.get(key, 0) + value
+                    ledger.reserved[key] = max(0, ledger.reserved.get(key, 0) - value)
+            elif kind == "budget_released":
+                for key, value in amount.items():
+                    ledger.reserved[key] = max(0, ledger.reserved.get(key, 0) - value)
+        ledger.reserved = {key: value for key, value in ledger.reserved.items() if value}
+        for activation_id in pending:
+            if activation_id not in done:
+                done.add(activation_id)
+                outcomes[activation_id] = {"recovered": True, "needs_review": True}
+                self._active_ledger = ledger
+                return self._result("paused", state, run_id, Journal(prefix), "pending write requires review", outcomes)
+        store = MemoryCheckpointStore()
+        store.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
+                            "events": list(prefix), "budget": ledger.snapshot(), "retry_counts": {},
+                            "canonical_hash": spec_hash(self.spec)})
+        return await Runner(self.spec, store, executor, self.registry).run(inputs, run_id, executor=executor)

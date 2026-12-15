@@ -29,8 +29,20 @@ class BudgetLedger:
         return key
 
     def settle(self, amount: dict[str, float | int], key: str = "") -> None:
+        # Validate every resource before mutating so an overrun is atomic.
         for name, value in amount.items():
-            self.reserved[name] = max(0, self.reserved.get(name, 0) - value)
+            limit = self.limits.get(name)
+            if limit is not None and not isinstance(limit, dict) and self.used.get(name, 0) + value > limit:
+                raise BudgetExceeded(name)
+            reserved = self.reserved.get(name, 0)
+            if reserved and value > reserved:
+                raise BudgetExceeded(name)
+        for name, value in amount.items():
+            remaining = max(0, self.reserved.get(name, 0) - value)
+            if remaining:
+                self.reserved[name] = remaining
+            else:
+                self.reserved.pop(name, None)
             self.used[name] = self.used.get(name, 0) + value
 
     def release(self, amount: dict[str, float | int], key: str = "") -> None:
