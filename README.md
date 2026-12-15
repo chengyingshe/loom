@@ -28,7 +28,7 @@ The hard part of production agents is not one model call, but everything around 
 | --- | --- |
 | `loom.core` | Async agent loop, typed Tool contract, event stream, Policy gate, Budget ledger, journal/checkpoint, deferred approval, replay/fork, narrow Model protocol. |
 | `loom.workflow` | WorkflowSpec IR, static validation, deterministic Runner, node checkpointing, pause/resume, Builder API and code export. |
-| `loom.harness` | Ready-made presets (`simple_agent`, `deep_agent`, `coding_agent`, `research_agent`) assembled from middleware: planning, filesystem memory, subagents, summarization. *(P1 complete)* |
+| `loom.harness` | Ready-made presets (`simple_agent`, `deep_agent`, `coding_agent`, `research_agent`) plus governed paradigms (`react_agent`, `plan_execute_agent`, `reflexion_agent`, `debate_agent`). |
 | `loom.extensions` | MCP client/server, Skills (`SKILL.md`) loading, three-tier trust with hash pinning for external tools. *(P1 complete)* |
 | Studio | Visual editor/debugger for WorkflowSpec: import existing Python agent code via AST, drag-and-drop orchestration, export a runnable Python script. *(complete)* |
 
@@ -64,6 +64,23 @@ agent = simple_agent(model=ScriptedModel([...]), tools=[search],
                      budget=Budget(tokens=20_000, steps=10))
 result = await agent.run("查一下 LOOM 框架的设计要点")
 ```
+
+### Agent paradigm presets
+
+All presets use the same journal, policy gate, and usage ledger as the core
+loop. Choose the smallest semantics that make the run auditable:
+
+| Preset | Use it when | Compared with `simple_agent` | Cost |
+| --- | --- | --- | --- |
+| `simple_agent` | A direct model/tool loop is enough | Implicit loop and minimal middleware | Lowest |
+| `react_agent` | You need explicit thought/action/observation audit trails | Adds an explicit trajectory and hard `max_steps` | More journal events |
+| `plan_execute_agent` | Work benefits from an approved multi-step plan | Adds plan versions, step status, approval, and bounded replanning | Planning turn/state |
+| `reflexion_agent` | Results need evaluator-driven retries | Adds evaluation and reflection context between attempts | Extra attempts and budget |
+| `debate_agent` | A decision benefits from multiple viewpoints | Adds bounded viewpoint rounds and a journaled host verdict | Multiple model turns |
+
+Use `simple_agent` for short, low-risk tasks; choose a paradigm when its
+additional audit or convergence contract is worth the extra turns and ledger
+usage. See `examples/10_agent_paradigms.py` for a zero-key deterministic run.
 
 Examples are executable specifications, written before the framework they exercise:
 
