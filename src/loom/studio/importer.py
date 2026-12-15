@@ -152,10 +152,14 @@ class StudioImporter:
                     self._calls.append(_Call(method.rsplit(".", 1)[-1], node, getattr(node, "lineno", 0)))
 
     def _workflow_name(self, tree: ast.Module) -> str | None:
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and _name(node.value.func) == "Workflow":
-                if node.value.args:
-                    return _literal(node.value.args[0])
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            value = node
+            while isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute):
+                value = value.func.value
+            if isinstance(value, ast.Call) and _name(value.func) == "Workflow" and value.args:
+                return _literal(value.args[0])
         return None
 
     def _import_builder(self, tree: ast.Module) -> None:

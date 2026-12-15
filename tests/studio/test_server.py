@@ -27,3 +27,34 @@ def test_crud_validate_run(tmp_path):
 def test_invalid_spec_rejected(tmp_path):
     c = client(tmp_path)
     assert c.post("/api/specs", json={"spec": {"name": "BAD NAME!"}}).status_code == 422
+
+def test_import_source_creates_spec_and_returns_report(tmp_path):
+    c = client(tmp_path)
+    source = 'from loom.workflow import Workflow\nwf = Workflow("imported").node("a", {"type": "rule"})'
+    response = c.post("/api/import", json={"source": source})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["id"] and payload["name"] == "imported"
+    assert payload["hash"]
+    assert payload["report"]["recognized"]
+    assert c.get(f"/api/specs/{payload['id']}").json()["spec"]["name"] == "imported"
+
+def test_export_includes_python_and_hash(tmp_path):
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": SPEC}).json()["id"]
+    response = c.get(f"/api/specs/{sid}/export")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["hash"] == c.get(f"/api/specs/{sid}").json()["hash"]
+    assert "WorkflowSpec.model_validate" in payload["python"]
+
+def test_run_journal_and_replay(tmp_path):
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": SPEC}).json()["id"]
+    run = c.post(f"/api/specs/{sid}/runs", json={"inputs": {}}).json()
+    journal = c.get(f"/api/runs/{run['id']}/journal")
+    assert journal.status_code == 200
+    assert journal.json()["events"] == run["events"]
+    replay = c.post(f"/api/runs/{run['id']}/replay", json={})
+    assert replay.status_code == 200
+    assert replay.json()["status"] == "completed"
