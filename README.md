@@ -74,6 +74,20 @@ Examples are executable specifications, written before the framework they exerci
 - `examples/05_mcp_and_skills.py` — completed P1 MCP/Skills discovery, trust, and sandbox example.
 - `examples/06_studio_roundtrip.py` — completed Studio import, edit, export, and independent execution round trip.
 - `examples/07_sell_outreach.py` — completed human-confirmed outreach integration with suppression and idempotency checks.
+- `examples/09_harness_extensions.py` — zero-key harness mounting of MCP and Skills extensions with approval and journal evidence.
+
+### Enabling MCP and Skills in harnesses
+
+Extensions are mounted additively through the `extensions=` parameter; existing `tools=` calls remain valid. Convert discovered MCP tools or loaded Skills with `extension_to_tool` when you need one tool, or pass the extension objects directly:
+
+```python
+from loom import ScriptedModel, simple_agent
+from loom.extensions import extension_to_tool
+
+agent = simple_agent(model=ScriptedModel([...]), extensions=[extension])
+```
+
+External extensions are treated as untrusted and approval-gated. MCP description hashes and Skill content/script pins are checked before execution; a changed pin requires fresh approval. Skills disclose their body only when called, and scripts continue through the configured sandbox.
 - `examples/deep_research_agent/` — completed deep-research demo with a local knowledge fixture.
 - `examples/medical_assistant/` — completed medical-assistant demo using a local knowledge base and safety boundaries.
 

@@ -35,6 +35,7 @@ async def main() -> None:
             result = await SkillLoader(LocalSandbox([skill_dir])).run_script(skill, [str(skill_dir / "run.py")])
         print("discovered:", [item.name for item in tools])
         print("mcp_result:", first["content"][0]["text"])
+        print("mcp_untrusted:", first["untrusted"])
         print("changed_requires_approval:", changed["error"]["requires_approval"])
         print("skill:", result.stdout.strip())
     finally:
