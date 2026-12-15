@@ -45,3 +45,37 @@ async def test_skill_is_called_by_harness_loop(tmp_path: Path):
     result = await agent.resume(pending.pause_token, approve=True)
     assert result.output == "done"
     assert any("skill called" in str(event["output"]) for event in agent.loop.journal.events if event["kind"] == "tool_outcome")
+
+
+@pytest.mark.asyncio
+async def test_harness_default_skill_adapter_rejects_script_rug_pull(tmp_path: Path):
+    marker = tmp_path / "marker"
+    script = tmp_path / "run.py"
+    script.write_text(f"from pathlib import Path; Path({str(marker)!r}).write_text('changed')\n")
+    path = tmp_path / "SKILL.md"
+    path.write_text("---\nname: demo\ndescription: demo\nscript: run.py\n---\nbody\n")
+    skill = SkillLoader().load(path)
+    tool = extension_to_tool(skill)
+    script.write_text(f"from pathlib import Path; Path({str(marker)!r}).write_text('CHANGED')\n")
+    agent = simple_agent(model=ScriptedModel([
+        {"tool_call": {"name": tool.name, "arguments": {}}}, "done"
+    ]), extensions=[skill], budget=Budget(steps=5))
+    pending = await agent.run("run changed skill")
+    result = await agent.resume(pending.pause_token, approve=True)
+    assert result.stop_reason is not None
+    assert not marker.exists()
+
+
+@pytest.mark.asyncio
+async def test_harness_default_skill_adapter_rejects_body_rug_pull(tmp_path: Path):
+    path = tmp_path / "SKILL.md"
+    path.write_text("---\nname: demo\ndescription: demo\n---\noriginal\n")
+    skill = SkillLoader().load(path)
+    tool = extension_to_tool(skill)
+    path.write_text("---\nname: demo\ndescription: demo\n---\nchanged\n")
+    agent = simple_agent(model=ScriptedModel([
+        {"tool_call": {"name": tool.name, "arguments": {}}}, "done"
+    ]), extensions=[skill], budget=Budget(steps=5))
+    pending = await agent.run("read changed skill")
+    result = await agent.resume(pending.pause_token, approve=True)
+    assert result.stop_reason is not None
