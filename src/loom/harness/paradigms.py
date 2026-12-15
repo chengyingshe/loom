@@ -467,11 +467,19 @@ class ReflexionAgent(ParadigmAgent):
 
     async def run(self, prompt: str):
         reflection = ""
+        result = None
         for attempt in range(self.max_retries + 1):
             current = prompt if not reflection else f"{prompt}\nPrevious reflection: {reflection}"
             self.journal.append("attempt", number=attempt)
-            result = await self.loop.run(current)
+            result = await self._loop_run(current)
+            if isinstance(result, _PAUSE_RESULTS):
+                self.journal.append("reflexion_paused", attempt=attempt)
+                _attach_trace(result, self.journal)
+                return result
             output = getattr(result, "output", "")
+            if _stop_code(result) is not None:
+                _attach_trace(result, self.journal)
+                return result
             if self.evaluator is None:
                 self.journal.append("evaluation", attempt=attempt, passed=True, reason="no evaluator configured")
                 _attach_trace(result, self.journal)
@@ -485,7 +493,20 @@ class ReflexionAgent(ParadigmAgent):
             reflection = reason or "revise the previous attempt"
             self.journal.append("reflection", attempt=attempt, text=reflection)
         self.journal.append("reflexion_exhausted", max_retries=self.max_retries)
+        result = _stopped(
+            f"retry budget exhausted ({self.max_retries})", self.journal,
+            self.ledger.usage,
+            StopReason(code="reflexion_exhausted", message=f"retry budget exhausted ({self.max_retries})"),
+        )
         return result
+
+    async def _loop_run(self, prompt):
+        try:
+            return await self.loop.run(prompt)
+        except (KeyError, TypeError, ValueError) as exc:
+            self.journal.append("observation", error=str(exc))
+            return LoopResult(output=str(exc), usage=self.ledger.usage,
+                              stop_reason=StopReason(code="invalid_model_output", message=str(exc)))
 
 
 def _evaluation(value: Any) -> tuple[bool, str]:
@@ -498,7 +519,15 @@ def _evaluation(value: Any) -> tuple[bool, str]:
 
 def reflexion_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT,
                     middleware=(), evaluator=None, max_retries: int = 2):
-    """Build an execute-evaluate-reflect-retry agent with shared governance."""
+    """Build an execute-evaluate-reflect-retry agent with shared governance.
+
+    ``evaluator(task, output)`` returns ``(passed, reason)`` (or a boolean).
+    Without an evaluator the first completed attempt is returned without
+    pretending to evaluate it.  Retries share the journal and ledger; a
+    exhausted retry budget is an explicit ``reflexion_exhausted`` stop.
+    """
+    if max_retries < 0:
+        raise ValueError("max_retries must be >= 0")
     journal = CoreJournal()
     agent = _make_agent(model, tools, budget=budget, max_steps=None,
                         policy=policy, middleware=[_JournalMiddleware(journal), *middleware],
@@ -517,19 +546,43 @@ class DebateAgent(ParadigmAgent):
         for round_number in range(self.max_rounds):
             self.journal.append("round", number=round_number)
             for perspective in self.perspectives:
-                result = await self.loop.run(f"Debate as {perspective}: {prompt}")
+                result = await self._loop_run(f"Debate as {perspective}: {prompt}")
+                if isinstance(result, _PAUSE_RESULTS):
+                    self.journal.append("debate_paused", round=round_number, perspective=perspective)
+                    _attach_trace(result, self.journal)
+                    return result
+                if _stop_code(result) is not None:
+                    _attach_trace(result, self.journal)
+                    return result
                 view = getattr(result, "output", "")
                 views.append(view)
                 self.journal.append("viewpoint", round=round_number, perspective=perspective, text=view)
         decision = await _call_maybe_async(self.judge, prompt, views) if self.judge else (views[-1] if views else "")
         self.journal.append("verdict", rounds=self.max_rounds, decision=decision)
-        return LoopResult(output=str(decision), usage=self.ledger.usage, events=())
+        result = LoopResult(output=str(decision), usage=self.ledger.usage, events=())
+        _attach_trace(result, self.journal)
+        return result
+
+    async def _loop_run(self, prompt):
+        try:
+            return await self.loop.run(prompt)
+        except (KeyError, TypeError, ValueError) as exc:
+            self.journal.append("observation", error=str(exc))
+            return LoopResult(output=str(exc), usage=self.ledger.usage,
+                              stop_reason=StopReason(code="invalid_model_output", message=str(exc)))
 
 
 def debate_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT,
                  middleware=(), perspectives=("pro", "con"), judge=None,
                  max_rounds: int = 2):
-    """Build a multi-perspective debate with a bounded host verdict."""
+    """Build a multi-perspective debate with a bounded host verdict.
+
+    Each perspective is a governed model turn; ``judge`` receives the task
+    and ordered viewpoints.  ``max_rounds`` bounds the debate and the verdict
+    is journaled before returning.
+    """
+    if max_rounds < 1 or not perspectives:
+        raise ValueError("max_rounds must be >= 1 and perspectives must not be empty")
     journal = CoreJournal()
     agent = _make_agent(model, tools, budget=budget, max_steps=None,
                         policy=policy, middleware=[_JournalMiddleware(journal), *middleware],
