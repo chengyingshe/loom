@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState,
+  ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState, useReactFlow, ReactFlowProvider,
   type Connection, type NodeProps, type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
-  flowToSpec, specToFlow, type FlowEdge, type FlowNode, type Layout, type WorkflowSpec,
+  flowToSpec, specToFlow, type FlowEdge, type FlowNode, type FlowNodeData, type Layout, type WorkflowSpec,
 } from './converter';
 import {
   PALETTE_TYPES, decideApproval, downloadText, exportWorkflow, importBuilderSource,
@@ -23,6 +23,8 @@ import {
 } from './debug';
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
+import { computeLayout, type LayoutInput } from './layout';
+import { createHistoryState, pushAction, undo, redo, type HistoryState, type CanvasAction } from './history';
 import { isCanvasDirty, listTemplates, loadTemplate } from './templates';
 import './style.css';
 
@@ -30,7 +32,23 @@ const API = '/api';
 const jsonHeaders = { 'content-type': 'application/json' };
 const emptySpec: WorkflowSpec = { spec_version: 1, name: 'untitled', entry: '', nodes: [], edges: [] };
 
-function App() {
+/** MiniMap node color based on run status */
+function miniMapNodeColor(node: FlowNode): string {
+  const status = (node.data as FlowNodeData).runStatus ?? 'idle';
+  switch (status) {
+    case 'completed': return '#16a34a';
+    case 'failed': return '#dc2626';
+    case 'running':
+    case 'retry': return '#2563eb';
+    case 'paused': return '#d97706';
+    case 'skipped':
+    case 'cancelled': return '#94a3b8';
+    default: return '#cbd5e1';
+  }
+}
+
+function AppInner() {
+  const { fitView } = useReactFlow();
   const [spec, setSpec] = useState<WorkflowSpec>(emptySpec);
   const [layout, setLayout] = useState<Layout>({});
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([]);
@@ -53,6 +71,8 @@ function App() {
   const [debug, setDebug] = useState<DebugState>(createDebugState([]));
   // Real API-backed stepping state.
   const [stepped, setStepped] = useState<SteppedRunState>(createSteppedRunState());
+  // Undo/redo history
+  const [history, setHistory] = useState<HistoryState>(createHistoryState());
 
   useEffect(() => {
     fetch(`${API}/registry`)
@@ -109,9 +129,61 @@ function App() {
     }
   }, [setNodes]);
 
+  // Record a canvas action in history
+  const recordAction = useCallback((action: CanvasAction) => {
+    setHistory((prev) => pushAction(prev, action));
+  }, []);
+
+  // Undo handler
+  const handleUndo = useCallback(() => {
+    setHistory((prev) => {
+      const result = undo(prev, { nodes, edges });
+      if (result.state === prev) return prev;
+      setNodes(result.canvas.nodes);
+      setEdges(result.canvas.edges);
+      return result.state;
+    });
+  }, [nodes, edges, setNodes, setEdges]);
+
+  // Redo handler
+  const handleRedo = useCallback(() => {
+    setHistory((prev) => {
+      const result = redo(prev, { nodes, edges });
+      if (result.state === prev) return prev;
+      setNodes(result.canvas.nodes);
+      setEdges(result.canvas.edges);
+      return result.state;
+    });
+  }, [nodes, edges, setNodes, setEdges]);
+
+  // Keyboard shortcuts for undo/redo
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      // Skip when focus is in an input/textarea/select
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((e.key === 'z' && e.shiftKey) || e.key === 'y') {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [handleUndo, handleRedo]);
+
   const onConnect = useCallback((connection: Connection) => {
-    setEdges((items) => addEdge({ ...connection, type: 'smoothstep', kind: 'flow' }, items));
-  }, [setEdges]);
+    setEdges((items) => {
+      const next = addEdge({ ...connection, type: 'smoothstep', kind: 'flow' }, items);
+      const newEdge = next.find((e) => !items.some((old) => old.id === e.id));
+      if (newEdge) recordAction({ type: 'addEdge', edge: newEdge as FlowEdge });
+      return next;
+    });
+  }, [setEdges, recordAction]);
 
   const updateNode = (field: 'id' | 'type', value: string) => {
     if (!selectedId) return;
@@ -181,8 +253,23 @@ function App() {
       selected: true,
     };
     setNodes((items) => [...items.map((item) => ({ ...item, selected: false })), node]);
+    recordAction({ type: 'addNode', node });
     setSelectedId(id);
   };
+
+  // Auto-layout using deterministic topological sort
+  const autoLayout = useCallback(() => {
+    const input: LayoutInput = {
+      nodes: nodes.map((n) => ({ id: n.id, type: n.data.type })),
+      edges: edges.map((e) => ({ source: e.source, target: e.target })),
+    };
+    const positions = computeLayout(input);
+    setNodes((items) => items.map((n) => ({
+      ...n,
+      position: positions[n.id] ?? n.position,
+    })));
+    setTimeout(() => fitView({ padding: 0.2, duration: 200 }), 50);
+  }, [nodes, edges, setNodes, fitView]);
 
   const templates = useMemo(() => listTemplates(), []);
 
@@ -436,8 +523,14 @@ function App() {
           >
             <Background />
             <Controls />
-            <MiniMap />
+            <MiniMap nodeColor={miniMapNodeColor} maskColor="rgba(0,0,0,0.08)" />
           </ReactFlow>
+          <div className="canvas-actions">
+            <button type="button" onClick={autoLayout} title="Auto layout">⊞ Layout</button>
+            <button type="button" onClick={() => fitView({ padding: 0.2, duration: 200 })} title="Fit view">⊡ Fit</button>
+            <button type="button" onClick={handleUndo} disabled={!history.canUndo} title="Undo (Ctrl+Z)">↩ Undo</button>
+            <button type="button" onClick={handleRedo} disabled={!history.canRedo} title="Redo (Ctrl+Shift+Z)">↪ Redo</button>
+          </div>
         </div>
         <aside className="panel">
           <h2 id="properties-title">Properties</h2>
@@ -597,6 +690,14 @@ function App() {
         </aside>
       </section>
     </main>
+  );
+}
+
+function App() {
+  return (
+    <ReactFlowProvider>
+      <AppInner />
+    </ReactFlowProvider>
   );
 }
 
