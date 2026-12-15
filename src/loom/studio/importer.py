@@ -92,10 +92,13 @@ class StudioImporter:
         self._state: dict[str, Any] = {}
         self._calls: list[_Call] = []
         self._seen_ids: set[str] = set()
+        self._parallel_branches: dict[str, list[str]] = {}
+        self._branch_ids: set[str] = set()
 
     def import_source(self, source: str) -> tuple[WorkflowSpec, ImportReport]:
         self.report = ImportReport()
         self._nodes, self._edges, self._state, self._calls, self._seen_ids = [], [], {}, [], set()
+        self._parallel_branches, self._branch_ids = {}, set()
         self._serialized_spec = None
         try:
             tree = ast.parse(source)
@@ -152,16 +155,24 @@ class StudioImporter:
                     self._calls.append(_Call(method.rsplit(".", 1)[-1], node, getattr(node, "lineno", 0)))
 
     def _workflow_name(self, tree: ast.Module) -> str | None:
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and _name(node.value.func) == "Workflow":
-                if node.value.args:
-                    return _literal(node.value.args[0])
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            value = node
+            while isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute):
+                value = value.func.value
+            if isinstance(value, ast.Call) and _name(value.func) == "Workflow" and value.args:
+                return _literal(value.args[0])
         return None
 
     def _import_builder(self, tree: ast.Module) -> None:
         workflow_vars = {target.id for node in ast.walk(tree) if isinstance(node, ast.Assign)
                          for target in node.targets if isinstance(target, ast.Name)
                          and isinstance(node.value, ast.Call) and _name(node.value.func) == "Workflow"}
+        # A Builder chain may be returned directly from a function instead of
+        # assigned to ``wf``.  Treat every ``Workflow(...)`` call as a root.
+        if any(isinstance(node, ast.Call) and _name(node.func) == "Workflow" for node in ast.walk(tree)):
+            workflow_vars.add("Workflow")
         if not workflow_vars:
             return
         calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)]
@@ -177,6 +188,9 @@ class StudioImporter:
         for node in calls:
             receiver = node.func.value
             while isinstance(receiver, ast.Call):
+                if not isinstance(receiver.func, ast.Attribute):
+                    receiver = receiver.func
+                    break
                 receiver = receiver.func.value
             receiver_name = _name(receiver)
             if receiver_name not in workflow_vars:
@@ -196,13 +210,56 @@ class StudioImporter:
             self.report.add("info", "recognized LOOM Builder API without executing user code")
 
     def _builder_node(self, call: ast.Call) -> None:
-        node_id = _literal(call.args[0]) if call.args else None
-        config = _literal(call.args[1]) if len(call.args) > 1 else {}
-        if not isinstance(config, dict):
-            config = {}
+        descriptor = self._descriptor(call.args[0]) if call.args and isinstance(call.args[0], ast.Call) else {}
+        node_id = _literal(call.args[0]) if call.args and not isinstance(call.args[0], ast.Call) else descriptor.get("id")
+        config = self._descriptor(call.args[1]) if len(call.args) > 1 else descriptor
+        if not isinstance(config, dict): config = {}
         node_id = _safe_id(str(node_id or f"node_{len(self._nodes)+1}"), f"node_{len(self._nodes)+1}")
         kind = str(config.pop("type", config.pop("kind", "rule")))
         self._add_node(NodeBase(id=node_id, type=kind, config=config), "Builder node")
+
+        if kind == "gate" and config.get("retry_to"):
+            self._edges.append(EdgeSpec(source=node_id, target=str(config["retry_to"]), kind="retry"))
+            self.report.candidate_edges += 1
+            self.report.recognized_edges += 1
+
+        branches = next((keyword.value for keyword in call.keywords if keyword.arg == "branches"), None)
+        if isinstance(branches, ast.List):
+            for item in branches.elts:
+                branch = self._descriptor(item)
+                if not isinstance(branch, dict): continue
+                branch_id = _safe_id(str(branch.pop("id", f"node_{len(self._nodes)+1}")), f"node_{len(self._nodes)+1}")
+                branch_kind = str(branch.pop("type", "rule"))
+                self._add_node(NodeBase(id=branch_id, type=branch_kind, config=branch), "Builder branch")
+                self._branch_ids.add(branch_id)
+                self._parallel_branches.setdefault(node_id, []).append(branch_id)
+                self._edges.append(EdgeSpec(source=node_id, target=branch_id))
+                self.report.recognized_edges += 1
+                self.report.candidate_edges += 1
+
+    def _descriptor(self, node: ast.AST) -> dict[str, Any] | Any:
+        """Decode the small descriptor calls used by the fluent Builder API."""
+        if not isinstance(node, ast.Call): return _literal(node)
+        name = _name(node.func) or "rule"
+        args = [_literal(arg) for arg in node.args]
+        keywords = {keyword.arg: _literal(keyword.value) for keyword in node.keywords}
+        if name == "llm":
+            model = keywords.get("model", "scripted")
+            return {"type": "llm", "model": {"name": model}, "prompt": keywords.get("prompt", "")}
+        if name == "agent":
+            return {"id": args[0] if args else "agent", "type": "agent", "preset": keywords.get("preset"), "task": keywords.get("task"),
+                    "tool": keywords.get("tool")}
+        if name in {"search", "fetch"}:
+            return {"id": args[0] if args else name, "type": "skill", "tool": name, **keywords}
+        if name == "publish": return {"type": "skill", "tool": "publish", **keywords}
+        if name == "gate": return {"type": "gate", **keywords}
+        if name == "human": return {"type": "human", **keywords}
+        if name == "parallel":
+            return {"type": "parallel", "id": args[0] if args else "parallel", **keywords}
+        if name == "join":
+            return {"type": "parallel", "id": args[0] if args else "join", "_join": args[0] if args else "join",
+                    "join": keywords.get("join", "all")}
+        return {"type": "rule", "fn": name, **keywords}
 
     def _builder_edge(self, call: ast.Call) -> None:
         self.report.candidate_edges += 1
@@ -265,8 +322,22 @@ class StudioImporter:
     def _connect_linear(self) -> None:
         existing = {(edge.source, edge.target) for edge in self._edges}
         for left, right in zip(self._nodes, self._nodes[1:]):
+            if left.id in self._branch_ids and right.id in self._branch_ids:
+                continue
             if (left.id, right.id) not in existing:
                 self._edges.append(EdgeSpec(source=left.id, target=right.id))
+                existing.add((left.id, right.id))
+                self.report.candidate_edges += 1
+                self.report.recognized_edges += 1
+        for node in self._nodes:
+            marker = node.config.get("_join") if isinstance(node.config, dict) else None
+            if marker and marker in self._parallel_branches:
+                for branch_id in self._parallel_branches[marker]:
+                    if (branch_id, node.id) not in existing:
+                        self._edges.append(EdgeSpec(source=branch_id, target=node.id))
+                        existing.add((branch_id, node.id))
+                        self.report.candidate_edges += 1
+                        self.report.recognized_edges += 1
 
 
 def import_source(source: str, *, name: str | None = None) -> tuple[WorkflowSpec, ImportReport]:

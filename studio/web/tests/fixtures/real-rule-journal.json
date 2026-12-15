@@ -1,0 +1,201 @@
+{
+  "completed": {
+    "source": "Real Studio API completed run, replay POST with JSON body {}",
+    "spec": {
+      "name": "journal_completed_evidence",
+      "entry": "start",
+      "nodes": [
+        {
+          "id": "start",
+          "type": "rule",
+          "config": {
+            "expr": "True"
+          }
+        },
+        {
+          "id": "finish",
+          "type": "rule",
+          "config": {
+            "expr": "True"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "source": "start",
+          "target": "finish"
+        }
+      ]
+    },
+    "run": {
+      "id": "1a5991069699",
+      "status": "completed",
+      "state": {},
+      "events": [
+        {
+          "seq": 0,
+          "kind": "node_completed",
+          "activation_id": "start",
+          "outputs": {
+            "value": true
+          }
+        },
+        {
+          "seq": 1,
+          "kind": "node_completed",
+          "activation_id": "finish",
+          "outputs": {
+            "value": true
+          }
+        }
+      ],
+      "stop_reason": null,
+      "hash": "58e6a081040842fce54a5418b9831fcfa24d25b00fac8c4e3ce27c7ee82ade55"
+    },
+    "replay": {
+      "id": "1a5991069699",
+      "status": "completed",
+      "state": {},
+      "events": [
+        {
+          "seq": 0,
+          "kind": "node_completed",
+          "activation_id": "start",
+          "outputs": {
+            "value": true
+          }
+        },
+        {
+          "seq": 1,
+          "kind": "node_completed",
+          "activation_id": "finish",
+          "outputs": {
+            "value": true
+          }
+        }
+      ],
+      "stop_reason": null,
+      "hash": "58e6a081040842fce54a5418b9831fcfa24d25b00fac8c4e3ce27c7ee82ade55"
+    },
+    "events": [
+      {
+        "seq": 0,
+        "kind": "node_completed",
+        "activation_id": "start",
+        "outputs": {
+          "value": true
+        }
+      },
+      {
+        "seq": 1,
+        "kind": "node_completed",
+        "activation_id": "finish",
+        "outputs": {
+          "value": true
+        }
+      }
+    ]
+  },
+  "failed": {
+    "source": "Real Studio API failed run, replay POST with JSON body {}",
+    "spec": {
+      "name": "journal_failed_evidence",
+      "entry": "check",
+      "nodes": [
+        {
+          "id": "check",
+          "type": "gate",
+          "config": {
+            "checks": [
+              {
+                "expr": "False"
+              }
+            ],
+            "on_fail": "retry",
+            "max_retries": 1,
+            "fallback": {
+              "error": {
+                "code": "gate_failed"
+              },
+              "terminal": true
+            }
+          }
+        }
+      ],
+      "edges": []
+    },
+    "run": {
+      "id": "6813ae0e30c4",
+      "status": "failed",
+      "state": {},
+      "events": [
+        {
+          "seq": 0,
+          "kind": "node_retry",
+          "node_id": "check",
+          "attempt": 1
+        },
+        {
+          "seq": 1,
+          "kind": "node_completed",
+          "activation_id": "check",
+          "outputs": {
+            "error": {
+              "code": "gate_failed"
+            },
+            "terminal": true
+          }
+        }
+      ],
+      "stop_reason": {
+        "code": "gate_failed"
+      },
+      "hash": "1a5b885141d32dae1ff1af892f9c94b4ff0a907bdc584bfe91fa6b558f2d8955"
+    },
+    "replay": {
+      "id": "6813ae0e30c4",
+      "status": "completed",
+      "state": {},
+      "events": [
+        {
+          "seq": 0,
+          "kind": "node_retry",
+          "node_id": "check",
+          "attempt": 1
+        },
+        {
+          "seq": 1,
+          "kind": "node_completed",
+          "activation_id": "check",
+          "outputs": {
+            "error": {
+              "code": "gate_failed"
+            },
+            "terminal": true
+          }
+        }
+      ],
+      "stop_reason": null,
+      "hash": "1a5b885141d32dae1ff1af892f9c94b4ff0a907bdc584bfe91fa6b558f2d8955"
+    },
+    "events": [
+      {
+        "seq": 0,
+        "kind": "node_retry",
+        "node_id": "check",
+        "attempt": 1
+      },
+      {
+        "seq": 1,
+        "kind": "node_completed",
+        "activation_id": "check",
+        "outputs": {
+          "error": {
+            "code": "gate_failed"
+          },
+          "terminal": true
+        }
+      }
+    ]
+  }
+}

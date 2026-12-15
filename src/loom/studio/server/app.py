@@ -6,13 +6,16 @@ Run: uvicorn loom.studio.server.app:app --port 8765
 from __future__ import annotations
 
 import json
+import hashlib
 import sqlite3
 import threading
 import uuid
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+from dataclasses import asdict
 
+from loom.studio.importer import import_source
 from loom.workflow.canonical import spec_hash
 from loom.workflow.runner import Runner
 from loom.workflow.spec import WorkflowSpec
@@ -29,6 +32,30 @@ class RunIn(BaseModel):
 class ApprovalIn(BaseModel):
     decision: str  # approve | reject
     response: dict = {}
+
+class ImportIn(BaseModel):
+    source: str
+    name: str | None = None
+    layout: dict = {}
+
+class ReplayIn(BaseModel):
+    events: list[dict] | None = None
+    inputs: dict = {}
+
+class ExportIn(BaseModel):
+    spec: dict
+
+
+def _export_payload(spec: WorkflowSpec) -> dict:
+    source = spec.to_source()
+    source += (
+        "\n\nif __name__ == \"__main__\":\n"
+        "    from loom.workflow.canonical import spec_hash\n"
+        "    print(f\"spec_hash: {spec_hash(spec)}\")\n"
+    )
+    script_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return {"hash": spec_hash(spec), "source": source, "python": source,
+            "python_hash": script_hash, "script_hash": script_hash}
 
 def create_app(db_path: str = "studio.db") -> FastAPI:
     app = FastAPI(title="LOOM Studio")
@@ -57,6 +84,28 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         q("INSERT INTO specs VALUES(?,?,?,?,?)", sid, spec.name, json.dumps(body.spec), json.dumps(body.layout), spec_hash(spec))
         return {"id": sid, "name": spec.name, "hash": spec_hash(spec)}
 
+    @app.post("/api/import")
+    def import_spec(body: ImportIn):
+        try:
+            spec, report = import_source(body.source, name=body.name)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        sid = uuid.uuid4().hex[:12]
+        digest = spec_hash(spec)
+        q("INSERT INTO specs VALUES(?,?,?,?,?)", sid, spec.name,
+          json.dumps(spec.model_dump(mode="json", by_alias=True)), json.dumps(body.layout), digest)
+        return {"id": sid, "name": spec.name, "hash": digest,
+                "spec": spec.model_dump(mode="json", by_alias=True),
+                "layout": body.layout, "report": asdict(report)}
+
+    @app.post("/api/export")
+    def export_inline(body: ExportIn):
+        try:
+            spec = WorkflowSpec.model_validate(body.spec)
+        except Exception as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return _export_payload(spec)
+
     @app.get("/api/specs")
     def list_specs():
         return [dict(r) | {"spec": json.loads(r["spec"]), "layout": json.loads(r["layout"])}
@@ -67,6 +116,12 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         r = db.execute("SELECT * FROM specs WHERE id=?", (sid,)).fetchone()
         if not r: raise HTTPException(404, "spec not found")
         return dict(r) | {"spec": json.loads(r["spec"]), "layout": json.loads(r["layout"])}
+
+    @app.get("/api/specs/{sid}/export")
+    def export_spec(sid: str):
+        row = get_spec(sid)
+        spec = WorkflowSpec.model_validate(row["spec"])
+        return {"id": sid, **_export_payload(spec)}
 
     @app.put("/api/specs/{sid}")
     def update_spec(sid: str, body: SpecIn):
@@ -107,6 +162,23 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         r = db.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
         if not r: raise HTTPException(404, "run not found")
         return {"id": rid, "spec_id": r["spec_id"], **json.loads(r["result"])}
+
+    @app.get("/api/runs/{rid}/journal")
+    def get_journal(rid: str):
+        run = get_run(rid)
+        return {"run_id": rid, "events": run.get("events", []),
+                "hash": run.get("hash"), "status": run.get("status")}
+
+    @app.post("/api/runs/{rid}/replay")
+    async def replay_run(rid: str, body: ReplayIn):
+        row = get_run(rid)
+        spec_row = get_spec(row["spec_id"])
+        spec = WorkflowSpec.model_validate(spec_row["spec"])
+        events = body.events if body.events is not None else row.get("events", [])
+        result = await Runner(spec).replay(events, inputs=body.inputs)
+        return {"id": rid, "status": result.status, "state": result.state,
+                "events": result.events, "stop_reason": result.stop_reason,
+                "hash": result.canonical_hash}
 
     @app.get("/api/approvals")
     def list_approvals():
