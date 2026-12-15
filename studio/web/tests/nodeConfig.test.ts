@@ -4,6 +4,7 @@ import {
   configToForm,
   formToConfig,
   parseConfigEdit,
+  syncFormForTypeChange,
   type NodeFieldType,
 } from '../src/nodeConfig';
 
@@ -22,7 +23,7 @@ describe('nodeConfig field definitions', () => {
       }
       for (const field of fields) {
         expect(field.key).toBeTruthy();
-        expect(['text', 'number', 'json', 'select', 'textarea']).toContain(field.type);
+        expect(['text', 'number', 'json', 'select', 'textarea', 'bool_or_text']).toContain(field.type);
       }
     });
   }
@@ -290,5 +291,112 @@ describe('parseConfigEdit', () => {
       const finalConfig = formToConfig('rule', parsed.form);
       expect(finalConfig).toEqual(original);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// I2: bool field support — rule expr/condition can be boolean
+// ---------------------------------------------------------------------------
+describe('bool field round-trip (I2 fix)', () => {
+  it('preserves boolean true for rule expr', () => {
+    const config = { expr: true };
+    const form = configToForm('rule', config);
+    expect(form.expr).toBe(true);
+    const result = formToConfig('rule', form);
+    expect(result.expr).toBe(true);
+  });
+
+  it('preserves boolean false for rule condition', () => {
+    const config = { condition: false };
+    const form = configToForm('rule', config);
+    expect(form.condition).toBe(false);
+    const result = formToConfig('rule', form);
+    expect(result.condition).toBe(false);
+  });
+
+  it('round-trips rule config with mixed bool and string values', () => {
+    const original = { fn: 'check', expr: true, condition: false };
+    const form = configToForm('rule', original);
+    const result = formToConfig('rule', form);
+    expect(result).toEqual(original);
+  });
+
+  it('round-trips rule config with bool expr through JSON text', () => {
+    const original = { expr: true, condition: false };
+    const form = configToForm('rule', original);
+    const jsonText = JSON.stringify(formToConfig('rule', form));
+    const parsed = parseConfigEdit('rule', jsonText);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      const finalConfig = formToConfig('rule', parsed.form);
+      expect(finalConfig).toEqual(original);
+    }
+  });
+
+  it('string "true" stays string, not coerced to bool', () => {
+    const config = { expr: 'true' };
+    const form = configToForm('rule', config);
+    expect(form.expr).toBe('true');
+    const result = formToConfig('rule', form);
+    expect(result.expr).toBe('true');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// I1: unknown key handling — deletion in JSON must not resurrect
+// ---------------------------------------------------------------------------
+describe('unknown key deletion via JSON (I1 fix)', () => {
+  it('parseConfigEdit does not resurrect deleted unknown keys', () => {
+    // User had config with custom key, then edits JSON to remove it
+    const previousForm = configToForm('rule', { fn: 'test', custom: 'old' });
+    expect(previousForm._unknown).toEqual({ custom: 'old' });
+
+    // User edits JSON to remove "custom"
+    const result = parseConfigEdit('rule', '{"fn":"test"}', previousForm);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.form._unknown).toEqual({});
+      const config = formToConfig('rule', result.form);
+      expect(config).not.toHaveProperty('custom');
+    }
+  });
+
+  it('parseConfigEdit uses only keys from parsed JSON, not previous form', () => {
+    const previousForm = configToForm('rule', { fn: 'a', old_key: 'val' });
+    const result = parseConfigEdit('rule', '{"fn":"b","new_key":"val2"}', previousForm);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.form._unknown).toEqual({ new_key: 'val2' });
+      expect(result.form._unknown).not.toHaveProperty('old_key');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// I1: type switch syncs form correctly
+// ---------------------------------------------------------------------------
+describe('syncFormForTypeChange (I1 fix)', () => {
+  it('re-derives form from existing config when type changes', () => {
+    const config = { model: { name: 'gpt-4' }, temperature: 0.7 };
+    const oldForm = configToForm('rule', config);
+    const newForm = syncFormForTypeChange('llm', config, oldForm);
+    expect(newForm.model).toEqual({ name: 'gpt-4' });
+    expect(newForm.temperature).toBe(0.7);
+    // rule-specific fields should not appear
+    expect(newForm.fn).toBeUndefined();
+  });
+
+  it('preserves unknown keys across type change', () => {
+    const config = { fn: 'test', custom: 'keep' };
+    const oldForm = configToForm('rule', config);
+    const newForm = syncFormForTypeChange('llm', config, oldForm);
+    expect(newForm._unknown).toEqual({ custom: 'keep', fn: 'test' });
+  });
+
+  it('produces same result as fresh configToForm', () => {
+    const config = { checks: [{ kind: 'expr' }], on_fail: 'retry', extra: 42 };
+    const fresh = configToForm('gate', config);
+    const synced = syncFormForTypeChange('gate', config, { _unknown: {} });
+    expect(synced).toEqual(fresh);
   });
 });

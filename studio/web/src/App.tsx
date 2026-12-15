@@ -13,7 +13,7 @@ import {
   type Approval, type JournalRow,
 } from './studio';
 import { WorkflowNode } from './WorkflowNode';
-import { NODE_FIELDS, configToForm, formToConfig, parseConfigEdit, type FormValues } from './nodeConfig';
+import { NODE_FIELDS, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
 import './style.css';
 
 const API = '/api';
@@ -107,6 +107,13 @@ function App() {
       })));
       setSpec((previous) => ({ ...previous, entry: previous.entry === oldId ? value : previous.entry }));
       setSelectedId(value);
+    }
+    if (field === 'type') {
+      // Re-derive form for the new type from current config
+      const cfg = (nodes.find((n) => n.id === selectedId)?.data.config ?? {}) as Record<string, unknown>;
+      const newForm = syncFormForTypeChange(value, cfg, formValues);
+      setFormValues(newForm);
+      setConfigText(JSON.stringify(formToConfig(value, newForm), null, 2));
     }
   };
 
@@ -319,7 +326,16 @@ function App() {
                 const val = formValues[field.key] ?? '';
                 const displayValue = field.type === 'json' && typeof val === 'object' && val !== null
                   ? JSON.stringify(val, null, 2)
-                  : String(val ?? '');
+                  : field.type === 'bool_or_text' && typeof val === 'boolean'
+                    ? String(val)
+                    : String(val ?? '');
+                const handleBoolOrTextChange = (raw: string) => {
+                  if (field.type === 'bool_or_text') {
+                    if (raw === 'true') { updateFormField(field.key, true); return; }
+                    if (raw === 'false') { updateFormField(field.key, false); return; }
+                  }
+                  updateFormField(field.key, raw);
+                };
                 return (
                   <div key={field.key} className="config-field">
                     <label htmlFor={`cfg-${field.key}`}>{field.label}</label>
@@ -347,7 +363,7 @@ function App() {
                         id={`cfg-${field.key}`}
                         type={field.type === 'number' ? 'number' : 'text'}
                         value={displayValue}
-                        onChange={(e) => updateFormField(field.key, e.target.value)}
+                        onChange={(e) => handleBoolOrTextChange(e.target.value)}
                         placeholder={field.hint}
                       />
                     )}

@@ -5,7 +5,7 @@
  * in `_unknown` so they survive round-trips through the structured form.
  */
 
-export type NodeFieldType = 'text' | 'number' | 'json' | 'select' | 'textarea';
+export type NodeFieldType = 'text' | 'number' | 'json' | 'select' | 'textarea' | 'bool_or_text';
 
 export interface NodeFieldDef {
   key: string;
@@ -40,8 +40,8 @@ export type ParseResult = ParseOk | ParseErr;
 
 const RULE_FIELDS: NodeFieldDef[] = [
   { key: 'fn', label: 'Function', type: 'text', hint: 'Python callable name' },
-  { key: 'expr', label: 'Expression', type: 'text', hint: 'Boolean expression string' },
-  { key: 'condition', label: 'Condition', type: 'text', hint: 'Condition string or boolean' },
+  { key: 'expr', label: 'Expression', type: 'bool_or_text', hint: 'Boolean expression or literal bool' },
+  { key: 'condition', label: 'Condition', type: 'bool_or_text', hint: 'Condition string or boolean' },
 ];
 
 const LLM_FIELDS: NodeFieldDef[] = [
@@ -112,6 +112,7 @@ function defaultValueForType(type: NodeFieldType): unknown {
     case 'json': return '';
     case 'select': return '';
     case 'textarea': return '';
+    case 'bool_or_text': return '';
     case 'text': default: return '';
   }
 }
@@ -134,6 +135,9 @@ export function configToForm(nodeType: string, config: Record<string, unknown> |
       form[field.key] = raw;
     } else if (field.type === 'number') {
       form[field.key] = typeof raw === 'number' ? raw : String(raw);
+    } else if (field.type === 'bool_or_text') {
+      // Preserve booleans as-is; convert other types to string
+      form[field.key] = typeof raw === 'boolean' ? raw : String(raw);
     } else {
       form[field.key] = String(raw);
     }
@@ -182,6 +186,13 @@ export function formToConfig(nodeType: string, form: FormValues): Record<string,
       if (!Number.isNaN(num)) {
         config[field.key] = num;
       }
+    } else if (field.type === 'bool_or_text') {
+      // Booleans pass through; strings stay as strings
+      if (typeof value === 'boolean') {
+        config[field.key] = value;
+      } else if (value !== '') {
+        config[field.key] = value;
+      }
     } else {
       config[field.key] = value;
     }
@@ -218,4 +229,17 @@ export function parseConfigEdit(
   }
 
   return { ok: true, form: configToForm(nodeType, parsed as Record<string, unknown>) };
+}
+
+/**
+ * Re-derive form values when a node's type changes. Uses the current config
+ * (from the node data) to populate the new type's fields. Unknown keys are
+ * derived solely from the config, not from the old form.
+ */
+export function syncFormForTypeChange(
+  newType: string,
+  config: Record<string, unknown>,
+  _oldForm: FormValues,
+): FormValues {
+  return configToForm(newType, config);
 }
