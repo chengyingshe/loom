@@ -12,7 +12,7 @@ async def main():
 
     planner = lambda task: [{"id": "answer", "title": f"Answer {task}"}]
     planned = plan_execute_agent(
-        model=ScriptedModel(["plan execution result"]),
+        model=ScriptedModel(["plan execution result", "plan execution fallback"]),
         planner=planner,
         approve_plan=lambda plan: True,
     )
