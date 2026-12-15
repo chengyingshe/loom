@@ -51,6 +51,10 @@ class ExtensionRegistry:
 
     def register(self, extension: Extension) -> Extension:
         key = (extension.kind, extension.name)
+        previous = self._items.get(key)
+        rank = {TrustLevel.EXTERNAL: 0, TrustLevel.CATALOG: 1, TrustLevel.BUILTIN: 2}
+        if previous is not None and rank[extension.trust] > rank[previous.trust]:
+            raise PermissionError("extension trust upgrade requires explicit replacement")
         if extension.trust == TrustLevel.CATALOG:
             entry = self.catalog.get(extension.name)
             if entry is None:
