@@ -2,11 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   TEMPLATE_IDS,
   getTemplate,
+  isCanvasDirty,
   listTemplates,
   loadTemplate,
   type TemplateEntry,
 } from '../src/templates';
-import type { WorkflowSpec } from '../src/converter';
+import type { Layout, WorkflowSpec } from '../src/converter';
 
 describe('template registry', () => {
   it('exposes exactly four template ids', () => {
@@ -80,15 +81,81 @@ describe('template spec validity', () => {
   });
 });
 
-describe('loadTemplate unsaved canvas confirmation', () => {
-  it('returns the template when canDiscard returns true', () => {
-    const result = loadTemplate('research', { canDiscard: () => true });
+// --- isCanvasDirty pure-function tests -------------------------------------
+
+const emptySpec: WorkflowSpec = { spec_version: 1, name: 'untitled', entry: '', nodes: [], edges: [] };
+const emptyLayout: Layout = {};
+
+describe('isCanvasDirty', () => {
+  it('returns false when current matches persisted exactly', () => {
+    expect(isCanvasDirty(emptySpec, emptyLayout, emptySpec, emptyLayout)).toBe(false);
+  });
+
+  it('returns false for a freshly loaded template (no persisted state)', () => {
+    // When nothing has been persisted yet (both null), canvas is clean.
+    expect(isCanvasDirty(emptySpec, emptyLayout, null, null)).toBe(false);
+  });
+
+  it('returns true when spec differs from persisted snapshot', () => {
+    const current: WorkflowSpec = { ...emptySpec, name: 'modified' };
+    expect(isCanvasDirty(current, emptyLayout, emptySpec, emptyLayout)).toBe(true);
+  });
+
+  it('returns true when layout differs from persisted snapshot', () => {
+    const currentLayout: Layout = { a: { x: 10, y: 20 } };
+    expect(isCanvasDirty(emptySpec, currentLayout, emptySpec, emptyLayout)).toBe(true);
+  });
+
+  it('returns true when nodes change after save (saved-then-modified scenario)', () => {
+    const saved: WorkflowSpec = {
+      spec_version: 1, name: 'saved', entry: 'n1',
+      nodes: [{ id: 'n1', type: 'rule' }], edges: [],
+    };
+    const savedLayout: Layout = { n1: { x: 0, y: 0 } };
+    // User adds a node after saving
+    const modified: WorkflowSpec = {
+      ...saved,
+      nodes: [...saved.nodes, { id: 'n2', type: 'llm' }],
+    };
+    const modifiedLayout: Layout = { ...savedLayout, n2: { x: 240, y: 0 } };
+    expect(isCanvasDirty(modified, modifiedLayout, saved, savedLayout)).toBe(true);
+  });
+
+  it('returns false after re-saving (persisted snapshot updated to match current)', () => {
+    const spec: WorkflowSpec = {
+      spec_version: 1, name: 'updated', entry: 'n1',
+      nodes: [{ id: 'n1', type: 'rule' }], edges: [],
+    };
+    const layout: Layout = { n1: { x: 0, y: 0 } };
+    // After save, persisted === current
+    expect(isCanvasDirty(spec, layout, spec, layout)).toBe(false);
+  });
+
+  it('detects edge-only changes', () => {
+    const base: WorkflowSpec = {
+      spec_version: 1, name: 'edges', entry: 'a',
+      nodes: [{ id: 'a', type: 'rule' }, { id: 'b', type: 'rule' }],
+      edges: [],
+    };
+    const withEdge: WorkflowSpec = {
+      ...base,
+      edges: [{ source: 'a', target: 'b' }],
+    };
+    expect(isCanvasDirty(withEdge, emptyLayout, base, emptyLayout)).toBe(true);
+  });
+});
+
+// --- loadTemplate with isDirty guard ----------------------------------------
+
+describe('loadTemplate dirty guard', () => {
+  it('returns the template when isDirty is false', () => {
+    const result = loadTemplate('research', { isDirty: false });
     expect(result).toBeDefined();
     expect(result!.spec.name).toBe(getTemplate('research')!.spec.name);
   });
 
-  it('returns null when canDiscard returns false', () => {
-    const result = loadTemplate('research', { canDiscard: () => false });
+  it('returns null when isDirty is true (user cancelled confirm)', () => {
+    const result = loadTemplate('research', { isDirty: true });
     expect(result).toBeNull();
   });
 
@@ -96,5 +163,17 @@ describe('loadTemplate unsaved canvas confirmation', () => {
     const result = loadTemplate('data-pipeline');
     expect(result).toBeDefined();
     expect(result!.spec.name).toBeTruthy();
+  });
+
+  it('returns null for unknown template id regardless of dirty state', () => {
+    expect(loadTemplate('nonexistent', { isDirty: false })).toBeNull();
+  });
+
+  it('returns deep clones so registry entries are not mutated', () => {
+    const a = loadTemplate('research');
+    const b = loadTemplate('research');
+    expect(a).not.toBe(b);
+    expect(a!.spec).not.toBe(b!.spec);
+    expect(a!.spec).toEqual(b!.spec);
   });
 });

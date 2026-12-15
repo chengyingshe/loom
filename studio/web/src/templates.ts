@@ -26,8 +26,40 @@ export interface TemplateEntry {
 }
 
 export interface LoadOptions {
-  /** Return true when the caller is happy to discard unsaved canvas state. */
-  canDiscard?: () => boolean;
+  /**
+   * When true the canvas has unsaved changes and the load should be aborted
+   * (the caller already asked the user and they declined).  When false or
+   * omitted the template is loaded unconditionally.
+   */
+  isDirty?: boolean;
+}
+
+// --- Dirty detection --------------------------------------------------------
+
+/**
+ * Pure-function dirty check: compares the current canvas spec/layout against
+ * the last-persisted snapshot.  Returns true when they differ, meaning the
+ * user would lose work by loading a template.
+ *
+ * - When both persisted values are null (nothing saved yet) the canvas is
+ *   considered clean only if the current spec has no nodes (empty default).
+ * - Otherwise a deep JSON comparison is used; this is cheap for workflow
+ *   specs (< 1 KB typically) and avoids pulling in a diffing library.
+ */
+export function isCanvasDirty(
+  currentSpec: WorkflowSpec,
+  currentLayout: Layout,
+  persistedSpec: WorkflowSpec | null,
+  persistedLayout: Layout | null,
+): boolean {
+  if (persistedSpec === null && persistedLayout === null) {
+    // Nothing was ever saved — only dirty when the canvas is non-empty.
+    return (currentSpec.nodes?.length ?? 0) > 0;
+  }
+  return (
+    JSON.stringify(currentSpec) !== JSON.stringify(persistedSpec) ||
+    JSON.stringify(currentLayout) !== JSON.stringify(persistedLayout)
+  );
 }
 
 // --- Internal helpers -------------------------------------------------------
@@ -109,8 +141,8 @@ export function getTemplate(id: string): TemplateEntry | undefined {
 /**
  * Load a template into the caller's canvas.
  *
- * When `options.canDiscard` is provided and returns false the load is aborted
- * and null is returned — this is the "unsaved canvas confirmation" guard.
+ * When `options.isDirty` is true the load is aborted (null returned) — the
+ * caller should have already confirmed with the user before calling.
  */
 export function loadTemplate(
   id: string,
@@ -118,7 +150,7 @@ export function loadTemplate(
 ): { spec: WorkflowSpec; layout: Layout } | null {
   const tpl = REGISTRY[id];
   if (!tpl) return null;
-  if (options?.canDiscard && !options.canDiscard()) return null;
+  if (options?.isDirty) return null;
   // Deep-clone so mutations in the canvas never touch the registry copy.
   return {
     spec: structuredClone(tpl.spec),

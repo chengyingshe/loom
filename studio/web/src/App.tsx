@@ -14,7 +14,7 @@ import {
 } from './studio';
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
-import { listTemplates, loadTemplate } from './templates';
+import { isCanvasDirty, listTemplates, loadTemplate } from './templates';
 import './style.css';
 
 const API = '/api';
@@ -37,6 +37,9 @@ function App() {
   const [configText, setConfigText] = useState('{}');
   const [configError, setConfigError] = useState('');
   const [formValues, setFormValues] = useState<FormValues>({ _unknown: {} });
+  // Snapshots of the last-persisted spec/layout for dirty detection.
+  const [lastSavedSpec, setLastSavedSpec] = useState<WorkflowSpec | null>(null);
+  const [lastSavedLayout, setLastSavedLayout] = useState<Layout | null>(null);
 
   useEffect(() => {
     fetch(`${API}/registry`)
@@ -168,17 +171,20 @@ function App() {
   const templates = useMemo(() => listTemplates(), []);
 
   const applyTemplate = (id: string) => {
-    const hasUnsavedChanges = nodes.length > 0 && !sid;
-    if (hasUnsavedChanges) {
+    const dirty = isCanvasDirty(current.spec, current.layout, lastSavedSpec, lastSavedLayout);
+    if (dirty) {
       const ok = window.confirm('Loading a template will discard unsaved canvas changes. Continue?');
       if (!ok) return;
     }
-    const result = loadTemplate(id, { canDiscard: () => true });
+    const result = loadTemplate(id, { isDirty: false });
     if (!result) return;
     setSpec(result.spec);
     setLayout(result.layout);
     refreshFlow(result.spec, result.layout);
     setSid(null);
+    // Reset persisted snapshot — template is unsaved until user saves.
+    setLastSavedSpec(null);
+    setLastSavedLayout(null);
     setMessage(`Loaded template: ${result.spec.name}`);
   };
 
@@ -193,6 +199,9 @@ function App() {
     setSid(id);
     setSpec(current.spec);
     setLayout(current.layout);
+    // Snapshot the persisted state so isCanvasDirty can detect post-save edits.
+    setLastSavedSpec(structuredClone(current.spec));
+    setLastSavedLayout(structuredClone(current.layout));
     setMessage(`Saved ${payload.hash || ''}`);
     return id as string | null;
   }, [current, sid]);
