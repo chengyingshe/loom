@@ -13,8 +13,15 @@ from .skills import Skill, SkillLoader
 def extension_to_tool(extension: Extension | Skill, *, loader: SkillLoader | None = None) -> Tool:
     if isinstance(extension, Skill):
         async def invoke(**kwargs: Any) -> dict[str, Any]:
+            current = extension
+            if loader is not None:
+                current = loader.load(extension.source, pinned=extension)
+                if current.pin_changed:
+                    raise PermissionError("skill pin changed; approval required")
             if extension.script:
-                result = await (loader or SkillLoader()).run_script(extension, kwargs.get("args", ()))
+                result = await (loader or SkillLoader()).run_script(
+                    current, kwargs.get("args", ()), approved=True
+                )
                 value: Any = {"returncode": result.returncode, "stdout": result.stdout,
                               "stderr": result.stderr, "timed_out": result.timed_out}
             else:
@@ -28,7 +35,12 @@ def extension_to_tool(extension: Extension | Skill, *, loader: SkillLoader | Non
                             "required": []})
 
     async def invoke(**kwargs: Any) -> Any:
-        value = await extension.value.call(**kwargs)
+        if hasattr(extension.value, "client") and hasattr(extension.value, "name"):
+            value = await extension.value.client.call(
+                extension.value.name, kwargs, pinned_hash=extension.description_hash
+            )
+        else:
+            value = await extension.value.call(**kwargs)
         if isinstance(value, dict):
             value.setdefault("untrusted", extension.untrusted_output)
             value.setdefault("description_hash", extension.description_hash)
