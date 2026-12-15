@@ -1,14 +1,50 @@
-"""Bounded history with reversible offload storage."""
+"""Deterministic history compaction and reversible offloading."""
+from __future__ import annotations
+
+import hashlib
+from typing import Any
+
+
 class OffloadedHistory:
-    def __init__(self): self._store = {}
+    def __init__(self): self._store: dict[str, list[dict[str, Any]]] = {}
     def put(self, messages):
         key = f"history-{len(self._store)+1}"; self._store[key] = list(messages); return key
     def get(self, key): return list(self._store[key])
+
+
 class SummarizationMiddleware:
     name = "summarization"
-    def __init__(self, max_messages=20, store=None): self.max_messages=max_messages; self.store=store or OffloadedHistory()
+    def __init__(self, max_messages=20, store=None, *, max_chars: int | None = None,
+                 max_tokens: int | None = None, tail_messages: int = 6, summarizer=None,
+                 journal=None):
+        self.max_messages = max_messages; self.store = store or OffloadedHistory()
+        self.max_chars, self.max_tokens, self.tail_messages = max_chars, max_tokens, tail_messages
+        self.summarizer, self.journal = summarizer, journal
+
+    def _estimate(self, messages): return sum(len(str(m.get("content", ""))) for m in messages)
+
     async def on_model_call(self, context, request, call):
-        if len(request.messages) > self.max_messages:
-            key=self.store.put(request.messages[:-self.max_messages]); request.messages[:] = request.messages[-self.max_messages:]
-            getattr(context, "values", context.metadata).setdefault("offloaded_history", []).append(key)
+        limit = self.max_chars
+        if limit is None and self.max_tokens is not None: limit = self.max_tokens * 4
+        if limit is None: limit = self.max_messages * 200
+        if len(request.messages) <= self.max_messages and self._estimate(request.messages) <= limit:
+            return await call(request)
+        protected = [m for m in request.messages if m.get("role") == "system" or str(m.get("content", "")).startswith("[loom:")]
+        tail = request.messages[-self.tail_messages:] if self.tail_messages else []
+        middle = [m for m in request.messages if m not in protected and m not in tail]
+        if not middle: return await call(request)
+        try:
+            if self.summarizer:
+                summary = self.summarizer(middle)
+                if hasattr(summary, "__await__"): summary = await summary
+            else:
+                digest = hashlib.sha256(repr(middle).encode()).hexdigest()[:12]
+                summary = f"[loom:summary deterministic-offline] {len(middle)} messages sha256:{digest}"
+            key = self.store.put(middle)
+            request.messages[:] = protected + [{"role": "system", "content": summary, "offloaded_history": key}] + tail
+            values = getattr(context, "values", context.metadata)
+            values.setdefault("offloaded_history", []).append(key)
+            if self.journal: self.journal.append("history_compacted", removed=len(middle), kept=len(request.messages), summary_hash=hashlib.sha256(str(summary).encode()).hexdigest())
+        except Exception as exc:
+            if self.journal: self.journal.append("summarization_failed", error=str(exc))
         return await call(request)

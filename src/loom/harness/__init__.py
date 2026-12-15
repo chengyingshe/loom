@@ -22,7 +22,7 @@ from loom.sandbox import LocalSandbox
 def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=()):
     selected = policy if isinstance(policy, Policy) else Policy(policy)
     journal = CoreJournal()
-    stack = MiddlewareStack([item for item in [PlanningMiddleware(journal=journal), FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(), UsageMiddleware(), SubagentsMiddleware(subagents) if subagents else None, *middleware] if item is not None])
+    stack = MiddlewareStack([item for item in [PlanningMiddleware(journal=journal), FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(journal=journal), UsageMiddleware(), SubagentsMiddleware(subagents) if subagents else None, *middleware] if item is not None])
     selected_tools = list(tools)
     for item in stack.items:
         selected_tools.extend(getattr(item, "tools", ()))
