@@ -4,7 +4,7 @@ from typing import Any
 
 from loom.core.agent import Agent
 from loom.core.budget import Budget, UsageLedger
-from loom.core.loop import AgentLoop
+from loom.core.loop import AgentLoop, CoreJournal
 from loom.core.policy import Policy, PolicyMode
 from loom.core.registry import ToolRegistry
 from loom.core.tools import Tool
@@ -21,11 +21,12 @@ from loom.sandbox import LocalSandbox
 
 def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=()):
     selected = policy if isinstance(policy, Policy) else Policy(policy)
-    stack = MiddlewareStack([item for item in [PlanningMiddleware(), FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(), UsageMiddleware(), SubagentsMiddleware(subagents) if subagents else None, *middleware] if item is not None])
+    journal = CoreJournal()
+    stack = MiddlewareStack([item for item in [PlanningMiddleware(journal=journal), FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(), UsageMiddleware(), SubagentsMiddleware(subagents) if subagents else None, *middleware] if item is not None])
     selected_tools = list(tools)
     for item in stack.items:
         selected_tools.extend(getattr(item, "tools", ()))
-    return Agent(AgentLoop(model, ToolRegistry(selected_tools), policy=selected, ledger=UsageLedger(budget or Budget()), middleware=stack))
+    return Agent(AgentLoop(model, ToolRegistry(selected_tools), policy=selected, ledger=UsageLedger(budget or Budget()), middleware=stack, journal=journal))
 
 def simple_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=()):
     return _build(model, tools, budget, policy, middleware)
