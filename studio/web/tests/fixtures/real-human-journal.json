@@ -1,0 +1,68 @@
+{
+  "source": "Real Studio API run: human node pause, then replay POST with JSON body {}",
+  "spec": {
+    "name": "journal_rework_evidence",
+    "entry": "ask",
+    "nodes": [
+      {
+        "id": "ask",
+        "type": "human",
+        "config": {
+          "prompt": "Approve this report"
+        }
+      },
+      {
+        "id": "write",
+        "type": "rule",
+        "config": {
+          "expr": "True"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "ask",
+        "target": "write"
+      }
+    ]
+  },
+  "run": {
+    "id": "3e8dd709670b",
+    "status": "paused",
+    "state": {},
+    "events": [
+      {
+        "seq": 0,
+        "kind": "human_pending",
+        "activation_id": "ask",
+        "prompt": "Approve this report"
+      }
+    ],
+    "stop_reason": "human input required",
+    "hash": "bf239d978f2b9b66581959e3c174704ea232162dd0997e919845a24d43ede221",
+    "approval_id": "f95345a3aee2"
+  },
+  "replay": {
+    "id": "3e8dd709670b",
+    "status": "completed",
+    "state": {},
+    "events": [
+      {
+        "seq": 0,
+        "kind": "human_pending",
+        "activation_id": "ask",
+        "prompt": "Approve this report"
+      }
+    ],
+    "stop_reason": null,
+    "hash": "bf239d978f2b9b66581959e3c174704ea232162dd0997e919845a24d43ede221"
+  },
+  "events": [
+    {
+      "seq": 0,
+      "kind": "human_pending",
+      "activation_id": "ask",
+      "prompt": "Approve this report"
+    }
+  ]
+}

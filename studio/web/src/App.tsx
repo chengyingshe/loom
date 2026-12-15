@@ -1,19 +1,363 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState, type Connection, type Edge } from '@xyflow/react';
+import {
+  ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState,
+  type Connection, type NodeProps, type NodeTypes,
+} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { flowToSpec, specToFlow, type FlowNode, type WorkflowSpec, type Layout } from './converter';
-import { exportWorkflow, importBuilderSource, journalRows, replayRun } from './studio';
+import {
+  flowToSpec, specToFlow, type FlowEdge, type FlowNode, type Layout, type WorkflowSpec,
+} from './converter';
+import {
+  PALETTE_TYPES, decideApproval, downloadText, exportWorkflow, importBuilderSource,
+  journalRows, listApprovals, nodeStatuses, replayRun, startRun,
+  type Approval, type JournalRow,
+} from './studio';
+import { WorkflowNode } from './WorkflowNode';
 import './style.css';
-const API='/api'; const emptySpec: WorkflowSpec={spec_version:1,name:'untitled',entry:'',nodes:[],edges:[]}; const fallback=['rule','skill','llm','agent','gate','human','branch','parallel','loop','subworkflow'];
-function App(){
- const [spec,setSpec]=useState(emptySpec),[layout,setLayout]=useState<Layout>({}),[nodes,setNodes,onNodesChange]=useNodesState<FlowNode>([]),[edges,setEdges,onEdgesChange]=useEdgesState<Edge>([]),[selected,setSelected]=useState<FlowNode|null>(null),[sid,setSid]=useState<string|null>(null),[message,setMessage]=useState('Loading registry…'),[registry,setRegistry]=useState(fallback),[source,setSource]=useState(''),[journal,setJournal]=useState<ReturnType<typeof journalRows>>([]),[runId,setRunId]=useState('');
- useEffect(()=>{fetch(`${API}/registry`).then(r=>r.json()).then(d=>{setRegistry(d.node_types||fallback);setMessage('Ready')}).catch(()=>setMessage('Backend unavailable — editing locally'))},[]);
- const refresh=useCallback((s:WorkflowSpec,l:Layout={})=>{const f=specToFlow(s,l);setNodes(f.nodes);setEdges(f.edges)},[setNodes,setEdges]); const onConnect=useCallback((c:Connection)=>setEdges(es=>addEdge({...c,type:'smoothstep'},es)),[setEdges]); const current=useMemo(()=>flowToSpec({nodes,edges},spec),[nodes,edges,spec]);
- const update=(field:'id'|'type'|'config',value:string)=>{if(!selected)return;let parsed:unknown=value;if(field==='config')try{parsed=JSON.parse(value)}catch{return};const data={...selected.data,[field]:parsed} as FlowNode['data'];setNodes(ns=>ns.map(n=>n.id===selected.id?{...n,id:field==='id'?value:n.id,data}:n));setSelected({...selected,data})};
- const addNode=(type:string)=>{const id=`${type}-${nodes.length+1}`,n:FlowNode={id,type:'workflow',position:{x:100+nodes.length*30,y:100+nodes.length*30},data:{id,type,config:{}}};setNodes(ns=>[...ns,n]);setSelected(n)};
- const save=async()=>{const r=await fetch(sid?`${API}/specs/${sid}`:`${API}/specs`,{method:sid?'PUT':'POST',headers:{'content-type':'application/json'},body:JSON.stringify({spec:current.spec,layout:current.layout})}),d=await r.json();if(r.ok){setSid(d.id||sid);setSpec(current.spec);setLayout(current.layout);setMessage(`Saved ${d.hash||''}`)}else setMessage(d.detail||'Save failed')};
- const validate=async()=>{const r=await fetch(`${API}/validate`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({spec:current.spec,layout:current.layout})}),d=await r.json();setMessage(d.valid?'✓ Valid workflow':`✗ ${d.issues?.map((i:{message:string})=>i.message).join('; ')||'Invalid'}`)};
- const importCode=async()=>{try{const d=await importBuilderSource(source);setSpec(d.spec);setLayout(d.layout||{});refresh(d.spec,d.layout||{});setMessage('Imported Builder code')}catch(e){setMessage(e instanceof Error?e.message:'Import failed')}}; const exportCode=async()=>{try{setSource(await exportWorkflow(current.spec));setMessage('Exported script')}catch(e){setMessage(e instanceof Error?e.message:'Export failed')}}; const loadJournal=async()=>{if(!runId)return;try{const rows=journalRows(await replayRun(runId));setJournal(rows);setMessage(`Loaded ${rows.length} journal events`)}catch(e){setMessage(e instanceof Error?e.message:'Replay failed')}};
- return <main><header><h1>LOOM Studio</h1><span className="status">{message}</span><button onClick={validate}>Validate</button><button onClick={save}>Save</button><button onClick={exportCode}>Export</button></header><section className="workspace"><aside className="palette"><h2>Nodes</h2>{registry.map(t=><button key={t} onClick={()=>addNode(t)}>＋ {t}</button>)}<hr/><h2>Builder import</h2><textarea aria-label="Builder source" value={source} onChange={e=>setSource(e.target.value)}/><button onClick={importCode}>Import code</button><button onClick={exportCode}>Export script</button></aside><div className="canvas"><ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onNodeClick={(_,n)=>setSelected(n as FlowNode)} fitView><Background/><Controls/><MiniMap/></ReactFlow></div><aside className="panel"><h2>Properties</h2>{selected?<><label>ID<input value={selected.data.id} onChange={e=>update('id',e.target.value)}/></label><label>Type<select value={selected.data.type} onChange={e=>update('type',e.target.value)}>{registry.map(t=><option key={t}>{t}</option>)}</select></label><label>Config (JSON)<textarea value={JSON.stringify(selected.data.config??{},null,2)} onChange={e=>update('config',e.target.value)}/></label></>:<p>Select a node to edit it.</p>}<details open><summary>Journal replay</summary><label>Run ID<input value={runId} onChange={e=>setRunId(e.target.value)}/></label><button onClick={loadJournal}>Replay</button><div className="journal">{journal.map((row,i)=><button className={`journal-row ${row.approval?'approval':''}`} key={`${row.nodeId}-${i}`} onClick={()=>setSelected(nodes.find(n=>n.id===row.nodeId)||null)}><strong>{row.nodeId||'run'}</strong><span>{row.status}</span><small>{row.message}</small>{row.approval&&<em>Approval paused</em>}</button>)}</div></details><details><summary>Spec preview</summary><pre>{JSON.stringify(current.spec,null,2)}</pre></details></aside></section></main>;
+
+const API = '/api';
+const jsonHeaders = { 'content-type': 'application/json' };
+const emptySpec: WorkflowSpec = { spec_version: 1, name: 'untitled', entry: '', nodes: [], edges: [] };
+
+function App() {
+  const [spec, setSpec] = useState<WorkflowSpec>(emptySpec);
+  const [layout, setLayout] = useState<Layout>({});
+  const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<FlowEdge>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sid, setSid] = useState<string | null>(null);
+  const [message, setMessage] = useState('Loading registry…');
+  const [registry, setRegistry] = useState<string[]>([...PALETTE_TYPES]);
+  const [source, setSource] = useState('');
+  const [journal, setJournal] = useState<JournalRow[]>([]);
+  const [runId, setRunId] = useState('');
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [configText, setConfigText] = useState('{}');
+  const [configError, setConfigError] = useState('');
+
+  useEffect(() => {
+    fetch(`${API}/registry`)
+      .then((response) => response.json())
+      .then((payload) => {
+        const supported = Array.isArray(payload.node_types)
+          ? payload.node_types.filter((type: string) => (PALETTE_TYPES as readonly string[]).includes(type))
+          : [];
+        setRegistry(supported.length ? supported : [...PALETTE_TYPES]);
+        setMessage('Ready');
+      })
+      .catch(() => setMessage('Backend unavailable — editing locally'));
+  }, []);
+
+  const selected = nodes.find((node) => node.id === selectedId) ?? null;
+  const current = useMemo(() => flowToSpec({ nodes, edges }, spec), [nodes, edges, spec]);
+
+  useEffect(() => {
+    const node = nodes.find((item) => item.id === selectedId);
+    setConfigText(JSON.stringify(node?.data.config ?? {}, null, 2));
+    setConfigError('');
+  }, [selectedId]);
+
+  const selectNode = useCallback((id: string) => {
+    setSelectedId(id);
+    setNodes((items) => items.map((node) => ({ ...node, selected: node.id === id })));
+  }, [setNodes]);
+
+  const nodeTypes = useMemo<NodeTypes>(() => ({
+    workflow: (props) => <WorkflowNode {...props} onSelect={selectNode} />,
+  }), [selectNode]);
+
+  const refreshFlow = useCallback((nextSpec: WorkflowSpec, nextLayout: Layout = {}) => {
+    const flow = specToFlow(nextSpec, nextLayout);
+    setNodes(flow.nodes);
+    setEdges(flow.edges);
+    setSelectedId(null);
+    setJournal([]);
+    setRunId('');
+  }, [setNodes, setEdges]);
+
+  const applyJournal = useCallback((rows: JournalRow[]) => {
+    setJournal(rows);
+    const statuses = nodeStatuses(rows);
+    setNodes((items) => items.map((node) => ({
+      ...node,
+      data: { ...node.data, runStatus: statuses[node.id] ?? 'idle' },
+    })));
+  }, [setNodes]);
+
+  const onConnect = useCallback((connection: Connection) => {
+    setEdges((items) => addEdge({ ...connection, type: 'smoothstep', kind: 'flow' }, items));
+  }, [setEdges]);
+
+  const updateNode = (field: 'id' | 'type', value: string) => {
+    if (!selectedId) return;
+    const oldId = selectedId;
+    setNodes((items) => items.map((node) => node.id === oldId
+      ? { ...node, id: field === 'id' ? value : node.id, data: { ...node.data, [field]: value } }
+      : node));
+    if (field === 'id') {
+      setEdges((items) => items.map((edge) => ({
+        ...edge,
+        source: edge.source === oldId ? value : edge.source,
+        target: edge.target === oldId ? value : edge.target,
+      })));
+      setSpec((previous) => ({ ...previous, entry: previous.entry === oldId ? value : previous.entry }));
+      setSelectedId(value);
+    }
+  };
+
+  const applyConfig = () => {
+    if (!selectedId) return;
+    try {
+      const parsed: unknown = JSON.parse(configText);
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('Config must be a JSON object');
+      }
+      setNodes((items) => items.map((node) => node.id === selectedId
+        ? { ...node, data: { ...node.data, config: parsed } }
+        : node));
+      setConfigError('');
+      setMessage('Config applied');
+    } catch (error) {
+      setConfigError(error instanceof Error ? error.message : 'Invalid JSON');
+    }
+  };
+
+  const addNode = (type: string) => {
+    let index = nodes.length + 1;
+    let id = `${type}-${index}`;
+    while (nodes.some((node) => node.id === id)) {
+      index += 1;
+      id = `${type}-${index}`;
+    }
+    const node: FlowNode = {
+      id,
+      type: 'workflow',
+      position: { x: 80 + (index % 4) * 220, y: 80 + Math.floor(index / 4) * 140 },
+      data: { id, type, config: {} },
+      selected: true,
+    };
+    setNodes((items) => [...items.map((item) => ({ ...item, selected: false })), node]);
+    setSelectedId(id);
+  };
+
+  const persist = useCallback(async () => {
+    const body = { spec: current.spec, layout: current.layout };
+    const response = await fetch(sid ? `${API}/specs/${sid}` : `${API}/specs`, {
+      method: sid ? 'PUT' : 'POST', headers: jsonHeaders, body: JSON.stringify(body),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.detail || 'Save failed');
+    const id = payload.id || sid;
+    setSid(id);
+    setSpec(current.spec);
+    setLayout(current.layout);
+    setMessage(`Saved ${payload.hash || ''}`);
+    return id as string | null;
+  }, [current, sid]);
+
+  const save = () => {
+    persist().catch((error) => setMessage(error instanceof Error ? error.message : 'Save failed'));
+  };
+
+  const validate = async () => {
+    try {
+      const response = await fetch(`${API}/validate`, {
+        method: 'POST', headers: jsonHeaders,
+        body: JSON.stringify({ spec: current.spec, layout: current.layout }),
+      });
+      const payload = await response.json();
+      setMessage(payload.valid
+        ? '✓ Valid workflow'
+        : `✗ ${payload.issues?.map((issue: { message: string }) => issue.message).join('; ') || 'Invalid'}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Validate failed');
+    }
+  };
+
+  const importCode = async () => {
+    try {
+      const payload = await importBuilderSource(source);
+      setSpec(payload.spec);
+      setLayout(payload.layout || {});
+      refreshFlow(payload.spec, payload.layout || {});
+      setSid(payload.id);
+      const warnings = payload.report?.warnings?.length ?? 0;
+      setMessage(`Imported ${payload.spec.nodes.length} nodes / ${payload.spec.edges?.length ?? 0} edges${warnings ? ` (${warnings} warnings)` : ''}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Import failed');
+    }
+  };
+
+  const exportCode = async () => {
+    try {
+      const script = await exportWorkflow(current.spec);
+      setSource(script);
+      downloadText(`${current.spec.name || 'workflow'}.py`, script);
+      setMessage('Exported script');
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Export failed');
+    }
+  };
+
+  const loadApprovals = useCallback(async () => {
+    try {
+      setApprovals(await listApprovals());
+    } catch {
+      setApprovals([]);
+    }
+  }, []);
+
+  const runWorkflow = async () => {
+    try {
+      const id = sid ?? await persist();
+      if (!id) throw new Error('Save the workflow before running');
+      const run = await startRun(id);
+      setRunId(run.id);
+      applyJournal(journalRows(run));
+      setMessage(`Run ${run.status}${run.stop_reason ? `: ${run.stop_reason}` : ''}`);
+      await loadApprovals();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Run failed');
+    }
+  };
+
+  const loadJournal = async () => {
+    if (!runId) {
+      setMessage('Enter a run ID');
+      return;
+    }
+    try {
+      const run = await replayRun(runId);
+      applyJournal(journalRows(run));
+      setMessage(`Replayed ${run.events?.length ?? 0} events (${run.status})`);
+      await loadApprovals();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Replay failed');
+    }
+  };
+
+  const decide = async (approvalId: string, decision: 'approve' | 'reject') => {
+    try {
+      await decideApproval(approvalId, decision);
+      await loadApprovals();
+      setMessage(`Approval ${decision}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Approval failed');
+    }
+  };
+
+  const propertyTypes = selected
+    ? Array.from(new Set([...PALETTE_TYPES, selected.data.type]))
+    : [...PALETTE_TYPES];
+
+  return (
+    <main>
+      <header>
+        <h1>LOOM Studio</h1>
+        <span className="status" role="status" aria-live="polite">{message}</span>
+        <button type="button" onClick={validate}>Validate</button>
+        <button type="button" onClick={save}>Save</button>
+        <button type="button" onClick={exportCode}>Export</button>
+      </header>
+      <section className="workspace">
+        <aside className="palette" aria-label="Node palette and Builder import">
+          <h2>Nodes</h2>
+          {registry.map((type) => (
+            <button key={type} type="button" onClick={() => addNode(type)}>＋ {type}</button>
+          ))}
+          <hr />
+          <h2><label htmlFor="builder-source">Builder import</label></h2>
+          <textarea id="builder-source" value={source} onChange={(event) => setSource(event.target.value)} />
+          <button type="button" onClick={importCode}>Import code</button>
+          <button type="button" onClick={exportCode}>Export script</button>
+        </aside>
+        <div className="canvas">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onNodeClick={(_, node) => selectNode(node.id)}
+            onSelectionChange={({ nodes: selectedNodes }) => setSelectedId(selectedNodes[0]?.id ?? null)}
+            fitView
+          >
+            <Background />
+            <Controls />
+            <MiniMap />
+          </ReactFlow>
+        </div>
+        <aside className="panel">
+          <h2 id="properties-title">Properties</h2>
+          {selected ? (
+            <form aria-labelledby="properties-title" onSubmit={(event) => { event.preventDefault(); save(); }}>
+              <label htmlFor="node-id">ID</label>
+              <input id="node-id" value={selected.data.id} onChange={(event) => updateNode('id', event.target.value)} />
+              <label htmlFor="node-type">Type</label>
+              <select id="node-type" value={selected.data.type} onChange={(event) => updateNode('type', event.target.value)}>
+                {propertyTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+              <label htmlFor="node-config">Config (JSON)</label>
+              <textarea
+                id="node-config"
+                value={configText}
+                onChange={(event) => setConfigText(event.target.value)}
+                onBlur={applyConfig}
+                aria-invalid={configError ? true : undefined}
+                aria-describedby={configError ? 'config-error' : undefined}
+              />
+              {configError ? <p id="config-error" className="error" role="alert">{configError}</p> : null}
+              <button type="button" onClick={applyConfig}>Apply config</button>
+              <button type="submit">Save changes</button>
+            </form>
+          ) : <p>Select a node to edit it.</p>}
+          <section className="journal-panel" aria-labelledby="journal-title">
+            <h2 id="journal-title">Journal replay</h2>
+            <label htmlFor="run-id">Run ID</label>
+            <input id="run-id" value={runId} onChange={(event) => setRunId(event.target.value)} />
+            <div className="journal-actions">
+              <button type="button" onClick={runWorkflow}>Run saved workflow</button>
+              <button type="button" onClick={loadJournal}>Replay</button>
+            </div>
+            <ol className="journal">
+              {journal.map((row, index) => (
+                <li key={`${row.nodeId}-${row.seq ?? index}`}>
+                  <button
+                    type="button"
+                    className={`journal-row status-${row.status}${row.approval ? ' approval' : ''}`}
+                    aria-current={row.status === 'running' || row.status === 'retry' ? 'step' : undefined}
+                    onClick={() => row.nodeId && selectNode(row.nodeId)}
+                  >
+                    <strong>{row.nodeId || 'run'}</strong>
+                    <span>{row.status}</span>
+                    <small>{row.message}</small>
+                    {row.approval ? <em>Approval paused</em> : null}
+                  </button>
+                </li>
+              ))}
+            </ol>
+            {approvals.length ? (
+              <div className="approvals">
+                <h3>Pending approvals</h3>
+                {approvals.map((approval) => (
+                  <div className="approval-item" key={approval.id}>
+                    <span>{approval.prompt || approval.run_id}</span>
+                    <button type="button" onClick={() => decide(approval.id, 'approve')}>Approve</button>
+                    <button type="button" onClick={() => decide(approval.id, 'reject')}>Reject</button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </section>
+          <details>
+            <summary>Spec preview</summary>
+            <pre>{JSON.stringify(current.spec, null, 2)}</pre>
+          </details>
+        </aside>
+      </section>
+    </main>
+  );
 }
+
 export default App;
