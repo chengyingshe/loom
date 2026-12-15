@@ -183,3 +183,34 @@ async def test_breakpoint_resume_does_not_rerun_completed_nodes():
     r2 = await runner.run(run_id="bp2")
     assert r2.status == "completed"
     assert calls == ["a", "b"]  # 'a' NOT re-executed
+
+
+@pytest.mark.asyncio
+async def test_step_past_breakpoint_does_not_loop():
+    """After breakpoint pause on node X, step with skip_breakpoint_once=X
+    must execute X and advance, not re-hit the same breakpoint."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"), NodeBase(id="c", type="agent")]
+    edges = [EdgeSpec(source="a", target="b"), EdgeSpec(source="b", target="c")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    # Run until breakpoint on b
+    r1 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
+    assert r1.status == "stepped"
+    assert calls == ["a"]
+    # Step: should hit breakpoint on b
+    r2 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
+    assert r2.status == "breakpoint"
+    assert calls == ["a"]  # b not executed yet
+    # Step past breakpoint: skip_breakpoint_once=b lets b execute
+    r3 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"},
+                          skip_breakpoint_once="b")
+    assert r3.status == "stepped"
+    assert calls == ["a", "b"]
+    # Next step: c is not in breakpoints, executes normally
+    r4 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
+    assert r4.status == "completed"
+    assert calls == ["a", "b", "c"]

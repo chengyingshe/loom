@@ -90,6 +90,11 @@ export function createSteppedRunState(): SteppedRunState {
   return { runId: '', lastResponse: null, isPaused: false, status: 'idle', breakpoints: new Set() };
 }
 
+/** Reset stepped state for a new full run, preserving user-set breakpoints. */
+export function resetSteppedState(prev: SteppedRunState): SteppedRunState {
+  return { ...createSteppedRunState(), breakpoints: prev.breakpoints };
+}
+
 export function updateSteppedState(prev: SteppedRunState, response: RunResponse): SteppedRunState {
   const isPaused = response.status === 'stepped' || response.status === 'breakpoint';
   return {

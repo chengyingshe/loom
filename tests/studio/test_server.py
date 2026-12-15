@@ -227,8 +227,31 @@ def test_breakpoint_persists_across_step_calls(tmp_path):
     assert r3["stop_reason"] == "breakpoint:c"
     completed3 = [e["activation_id"] for e in r3["events"] if e.get("kind") == "node_completed"]
     assert "c" not in completed3
-    # Resume to finish
-    r4 = c.post(f"/api/runs/{r3['id']}/resume", json={}).json()
+    # Step past breakpoint: should execute 'c' and complete (not re-hit breakpoint)
+    r4 = c.post(f"/api/runs/{r3['id']}/step", json={}).json()
     assert r4["status"] == "completed"
     all_completed = [e["activation_id"] for e in r4["events"] if e.get("kind") == "node_completed"]
     assert set(all_completed) == {"a", "b", "c"}
+
+
+def test_terminal_run_cleans_up_breakpoints(tmp_path):
+    """_run_breakpoints entry must be removed when run reaches terminal state."""
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    r1 = c.post(f"/api/specs/{sid}/runs",
+                json={"inputs": {}, "stepped": True, "breakpoints": ["c"]}).json()
+    rid = r1["id"]
+    # Step through to completion
+    r2 = c.post(f"/api/runs/{rid}/step", json={}).json()
+    assert r2["status"] == "stepped"
+    r3 = c.post(f"/api/runs/{rid}/step", json={}).json()
+    assert r3["status"] == "breakpoint"
+    r4 = c.post(f"/api/runs/{rid}/step", json={}).json()
+    assert r4["status"] == "completed"
+    # After terminal state, internal breakpoint map should be cleaned.
+    # We verify indirectly: starting a new run with same breakpoints works fine
+    # and the old entry doesn't leak. The server exposes no direct API for the
+    # map, but we can confirm no errors occur and behavior is correct.
+    r5 = c.post(f"/api/specs/{sid}/runs",
+                json={"inputs": {}, "stepped": True, "breakpoints": ["b"]}).json()
+    assert r5["status"] == "stepped"

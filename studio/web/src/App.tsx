@@ -17,8 +17,8 @@ import {
   createDebugState, stepForward, stepBackward, toggleBreakpoint,
   cursorEvents, nodeInputsAtCursor, nodeOutputsAtCursor,
   isPausedAtBreakpoint, resumeFromBreakpoint,
-  createSteppedRunState, updateSteppedState, toggleSteppedBreakpoint,
-  breakpointNodeId,
+  createSteppedRunState, resetSteppedState, updateSteppedState,
+  toggleSteppedBreakpoint, breakpointNodeId,
   type DebugState, type SteppedRunState,
 } from './debug';
 import { WorkflowNode } from './WorkflowNode';
@@ -282,7 +282,7 @@ function App() {
       const id = sid ?? await persist();
       if (!id) throw new Error('Save the workflow before running');
       // Full run resets stepped debug state but preserves user-set breakpoints.
-      setStepped((prev) => ({ ...createSteppedRunState(), breakpoints: prev.breakpoints }));
+      setStepped((prev) => resetSteppedState(prev));
       const run = await startRun(id);
       setRunId(run.id);
       applyJournal(journalRows(run), run.events);
@@ -555,7 +555,7 @@ function App() {
                       <button
                         type="button"
                         className={`breakpoint-toggle${stepped.breakpoints.has(row.nodeId) ? ' active' : ''}`}
-                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint (active during this stepped run and subsequent steps)'}
+                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint (applies to next stepped run; kept across its steps)'}
                         aria-pressed={stepped.breakpoints.has(row.nodeId)}
                         onClick={(e) => { e.stopPropagation(); handleToggleBreakpoint(row.nodeId); }}
                       >●</button>

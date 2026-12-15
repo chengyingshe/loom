@@ -204,12 +204,24 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         spec = WorkflowSpec.model_validate(spec_row["spec"])
         # Reuse persisted breakpoints so they survive across step calls.
         bp = _run_breakpoints.get(rid)
+        # If the run is currently paused at a breakpoint, suppress that node's
+        # breakpoint check once so step can advance past it (avoid infinite loop).
+        skip_bp = None
+        if row.get("status") == "breakpoint":
+            reason = row.get("stop_reason", "")
+            if isinstance(reason, str) and reason.startswith("breakpoint:"):
+                skip_bp = reason[len("breakpoint:"):]
+        terminal = {"completed", "failed", "stopped", "cancelled"}
         result = await Runner(spec, _checkpoint_store).run(run_id=rid, stop_after=1,
-                                                           stop_nodes=bp)
+                                                           stop_nodes=bp,
+                                                           skip_breakpoint_once=skip_bp)
         payload = {"status": result.status, "state": result.state, "events": result.events,
                    "stop_reason": result.stop_reason, "hash": result.canonical_hash}
         q("UPDATE runs SET status=?,result=? WHERE id=?",
           result.status, json.dumps(payload, default=str), rid)
+        # Clean up breakpoint map on terminal states to avoid unbounded growth.
+        if result.status in terminal:
+            _run_breakpoints.pop(rid, None)
         return {"id": rid, **payload}
 
     @app.post("/api/runs/{rid}/resume")
@@ -223,6 +235,10 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
                    "stop_reason": result.stop_reason, "hash": result.canonical_hash}
         q("UPDATE runs SET status=?,result=? WHERE id=?",
           result.status, json.dumps(payload, default=str), rid)
+        # Clean up breakpoint map on terminal states.
+        terminal = {"completed", "failed", "stopped", "cancelled"}
+        if result.status in terminal:
+            _run_breakpoints.pop(rid, None)
         return {"id": rid, **payload}
 
     @app.get("/api/approvals")

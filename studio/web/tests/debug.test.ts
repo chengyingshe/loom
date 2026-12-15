@@ -20,6 +20,7 @@ import {
   isPausedAtBreakpoint,
   resumeFromBreakpoint,
   createSteppedRunState,
+  resetSteppedState,
   updateSteppedState,
   toggleSteppedBreakpoint,
   breakpointNodeId,
@@ -318,16 +319,18 @@ describe('breakpoint persistence semantics', () => {
     expect(Array.from(state.breakpoints)).toEqual(['node-x']);
   });
 
-  it('full run preserves breakpoints in stepped state', () => {
-    // When switching from stepped mode to full run, breakpoints should
-    // be preserved so the user doesn't lose their configuration.
+  it('resetSteppedState preserves breakpoints and clears run state', () => {
+    // resetSteppedState is the pure function used by App.tsx on full run.
     let state = createSteppedRunState();
     state = toggleSteppedBreakpoint(state, 'keep-me');
-    state = { ...state, runId: 'old-run', isPaused: true, status: 'stepped' };
-    // Simulate what App.tsx does on full run: reset but keep breakpoints
-    const reset = { ...createSteppedRunState(), breakpoints: state.breakpoints };
+    state = updateSteppedState(state, { id: 'old-run', status: 'stepped', events: [], stop_reason: 'step_limit:1' });
+    expect(state.runId).toBe('old-run');
+    expect(state.isPaused).toBe(true);
+    const reset = resetSteppedState(state);
     expect(reset.breakpoints.has('keep-me')).toBe(true);
     expect(reset.runId).toBe('');
     expect(reset.isPaused).toBe(false);
+    expect(reset.status).toBe('idle');
+    expect(reset.lastResponse).toBeNull();
   });
 });

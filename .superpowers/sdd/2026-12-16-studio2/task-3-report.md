@@ -48,7 +48,7 @@
 
 ### 全量测试结果
 - **Vitest**: 5 suites, **135 tests all passed**（原 121 + 新 14）
-- **Backend pytest**: **29/29 passed**（原 22 + 新 7）
+- **Backend pytest**: **31/31 passed**（原 22 + 新 9）
 - **TypeScript build**: `tsc -b` clean
 - **Vite build**: production bundle OK (363 KB JS, 21 KB CSS)
 
@@ -71,7 +71,13 @@
 
 ### Round 2
 - **Full run 保留 breakpoints Set**：`runWorkflow` 重置 stepped state 时不再清空用户断点
-- **Breakpoint 跨 step/resume 持久化**：server 新增 `_run_breakpoints` per-run map，初始 run 时存入，`/step` 读取并传给 Runner `stop_nodes`，确保断点在多次 step 调用间不丢失
-- **Tooltip 修正**：改为 "active during this stepped run and subsequent steps"（准确反映后端持久化语义）
-- **新增 pytest**：`test_breakpoint_persists_across_step_calls` — 验证带 breakpoint 的 stepped run 在多次 /step 后仍触发 breakpoint_hit
-- **新增 vitest**：full run 保留 breakpoints、breakpoint 跨 step 持久化语义
+- **Breakpoint 跨 step/resume 持久化**：server 新增 `_run_breakpoints` per-run map
+- **新增 pytest**：`test_breakpoint_persists_across_step_calls`
+
+### Round 3
+- **A. Breakpoint 死循环修复**：Runner.run() 新增 `skip_breakpoint_once` 参数；server `/step` 检测当前 breakpoint 状态，将暂停节点 ID 作为 `skip_breakpoint_once` 传入，使 step 能越过当前断点继续执行
+- **B. Tooltip 精确文案**：改为 "applies to next stepped run; kept across its steps"
+- **C. Terminal 状态清理**：`/step` 和 `/resume` 在 completed/failed/stopped/cancelled 时删除 `_run_breakpoints[rid]`，避免无界泄漏
+- **D. 提取 `resetSteppedState(prev)` 纯函数**：App.tsx 使用此函数而非内联对象构造；vitest 直接测试该函数验证真实逻辑
+- **新增 pytest**：`test_step_past_breakpoint_does_not_loop`、`test_terminal_run_cleans_up_breakpoints`
+- **更新 vitest**：`resetSteppedState` 纯函数测试替代手写模拟

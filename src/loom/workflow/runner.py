@@ -47,7 +47,8 @@ class Runner:
                 self.registry.register(name, kind=kind, value=lambda state, inputs, node: {})
 
     async def run(self, inputs=None, run_id="run", *, executor=None,
-                  stop_after: int | None = None, stop_nodes: set[str] | None = None):
+                  stop_after: int | None = None, stop_nodes: set[str] | None = None,
+                  skip_breakpoint_once: str | None = None):
         cp = checkpoint_store(self.store)
         snap = cp.load(run_id) or {}
         if snap.get("canonical_hash") and snap["canonical_hash"] != spec_hash(self.spec):
@@ -81,8 +82,10 @@ class Runner:
                 if not ready:
                     return self._result("failed", state, run_id, journal, "no ready nodes", outcomes)
                 node = min(ready, key=lambda x: x.id)
-                # Breakpoint check: pause BEFORE executing a stop_nodes target
-                if stop_nodes and node.id in stop_nodes:
+                # Breakpoint check: pause BEFORE executing a stop_nodes target.
+                # skip_breakpoint_once suppresses the check for one specific node
+                # so that /step can advance past a breakpoint without looping.
+                if stop_nodes and node.id in stop_nodes and node.id != skip_breakpoint_once:
                     journal.append("breakpoint_hit", node_id=node.id)
                     cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                     return self._result("breakpoint", state, run_id, journal, f"breakpoint:{node.id}", outcomes)
