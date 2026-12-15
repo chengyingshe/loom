@@ -27,6 +27,9 @@ class Extension:
     source: str = ""
 
     def __post_init__(self):
+        # Callers may deserialize manifests as strings; normalize before any
+        # trust-sensitive checks so string values cannot bypass catalog gates.
+        object.__setattr__(self, "trust", TrustLevel(self.trust))
         digest = hashlib.sha256(self.description.encode()).hexdigest()
         if not self.description_hash:
             object.__setattr__(self, "description_hash", digest)
