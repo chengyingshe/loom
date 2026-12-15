@@ -27,18 +27,28 @@ async def main() -> None:
     while hasattr(result, "resume"):
         result = await result.resume(result.pause_token, approve=True)
     delegated = await agent.loop.registry.get("agent_delegate").call(task="read")
-    long_model = ScriptedModel([{"text": "x"} for _ in range(8)])
     long_journal = CoreJournal()
-    long_agent = deep_agent(model=long_model, workspace=root,
-                            middleware=[SummarizationMiddleware(max_messages=5, tail_messages=1, journal=long_journal)],
-                            budget=Budget(steps=4))
-    for i in range(8):
-        await long_agent.run(f"history-{i}-" + "x" * 40)
+    summarizer = SummarizationMiddleware(max_messages=5, tail_messages=1, journal=long_journal)
+    long_agent = deep_agent(model=ScriptedModel([{"text": "compacted answer"}]), workspace=root,
+                            middleware=[summarizer], budget=Budget(steps=4))
+    seeded = [{"role": "system", "content": "[loom:note] protected seed"}]
+    seeded += [{"role": "user", "content": f"history-{i}-" + "x" * 40} for i in range(6)]
+    long_agent.loop.messages.extend(seeded)
+    before = [dict(message) for message in long_agent.loop.messages]
+    await long_agent.run("final question")
+    after = long_agent.loop.messages
     compacted = [event["kind"] for event in long_journal.events if event["kind"] == "history_compacted"]
+    offload_keys = long_agent.loop.context.metadata.get("offloaded_history", [])
+    readback = summarizer.store.get(offload_keys[-1]) if offload_keys else []
+    expected_middle = [m for m in before if not str(m.get("content", "")).startswith("[loom:")]
     print("plan", [event["kind"] for event in agent.loop.journal.events if event["kind"].startswith("plan_")])
     print("memory", (root / ".loom" / "memory.md").read_text())
     print("compression", compacted)
-    print("offload", long_agent.loop.context.metadata.get("offloaded_history", []))
+    print("compression_before", [(m["role"], str(m["content"])[:24]) for m in before])
+    print("compression_after", [(m["role"], str(m["content"])[:24]) for m in after])
+    print("protected_retained", any(m.get("content") == "[loom:note] protected seed" for m in after))
+    print("offload", offload_keys)
+    print("offload_readback_equal", readback == expected_middle)
     print("subagent", delegated)
     print("result", result.output)
 

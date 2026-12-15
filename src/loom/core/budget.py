@@ -61,24 +61,29 @@ class UsageLedger:
             raise BudgetExceeded(reason)
 
     def reconcile_child(self, child: "UsageLedger") -> None:
-        """Charge completed child usage to this ledger exactly once."""
+        """Charge completed child usage to this ledger exactly once.
+
+        Atomic: every projected dimension is validated before any field is
+        mutated, so a rejected reconcile leaves this ledger untouched and
+        the raised stop_reason names the dimension that actually overflowed.
+        """
+        from .errors import BudgetExceeded
         projected_steps = self.steps + child.steps
         projected_input = self.usage.input_tokens + child.usage.input_tokens
         projected_output = self.usage.output_tokens + child.usage.output_tokens
+        projected_cost = self.usage.cost + child.usage.cost
         if self.budget.steps is not None and projected_steps > self.budget.steps:
-            from .errors import BudgetExceeded
             raise BudgetExceeded(StopReason(code="steps_exceeded", message="child step budget exceeded"))
         if self.budget.tokens is not None and projected_input + projected_output > self.budget.tokens:
-            from .errors import BudgetExceeded
             raise BudgetExceeded(StopReason(code="tokens_exceeded", message="child token budget exceeded"))
+        if self.budget.cost is not None and projected_cost > self.budget.cost:
+            raise BudgetExceeded(StopReason(code="cost_exceeded", message="child cost budget exceeded"))
+        if self.budget.wall_s is not None and monotonic() - self.started > self.budget.wall_s:
+            raise BudgetExceeded(StopReason(code="wall_time_exceeded", message="wall-time budget exceeded"))
         self.steps = projected_steps
         self.usage.input_tokens = projected_input
         self.usage.output_tokens = projected_output
-        self.usage.cost += child.usage.cost
-        reason = self.reason()
-        if reason:
-            from .errors import BudgetExceeded
-            raise BudgetExceeded(reason)
+        self.usage.cost = projected_cost
     def reason(self, tool_name: str | None = None) -> StopReason | None:
         b = self.budget
         if b.steps is not None and self.steps > b.steps: return StopReason(code="steps_exceeded", message="step budget exceeded")

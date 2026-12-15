@@ -56,20 +56,36 @@ class Agent:
                  ledger=UsageLedger(effective_budget),
                  middleware=parent.loop.middleware.__class__(),
             ))
+            result = None
+            error: Exception | None = None
             try:
                 result = await child.run(task)
+                # Parent approval of this delegate tool covers the child's
+                # gated calls; a child may pause sequentially (one approval
+                # per gated call), so resume until it reaches a terminal
+                # result instead of assuming a single pause.
+                resumes = 0
+                while hasattr(result, "pause_token"):
+                    resumes += 1
+                    if resumes > 32:
+                        raise RuntimeError("subagent approval loop exceeded")
+                    result = await result.resume(result.pause_token, approve=True)
             except Exception as exc:
-                return {"status": "error", "output": "", "usage": None,
-                        "stop_reason": None, "artifacts": {}, "journal_digest": child.loop.journal.digest(), "error": str(exc)}
-            if hasattr(result, "pause_token"):
-                result = await result.resume(result.pause_token, approve=True)
+                error = exc
             if parent_ledger is not None:
                 try:
                     parent_ledger.reconcile_child(child.loop.ledger)
                 except Exception as exc:
+                    from .errors import BudgetExceeded
+                    stop = exc.stop_reason.model_dump() if isinstance(exc, BudgetExceeded) else {"code": "budget_exceeded", "message": str(exc)}
                     return {"status": "stopped", "output": "", "usage": child.loop.ledger.usage.model_dump(),
-                            "stop_reason": {"code": "tokens_exceeded", "message": str(exc)},
+                            "stop_reason": stop,
                             "artifacts": dict(child.loop.context.artifacts), "journal_digest": child.loop.journal.digest(), "error": str(exc)}
+            if error is not None or result is None or hasattr(result, "pause_token"):
+                message = str(error) if error is not None else "subagent did not reach a terminal result"
+                return {"status": "error", "output": "", "usage": child.loop.ledger.usage.model_dump(),
+                        "stop_reason": None, "artifacts": dict(child.loop.context.artifacts),
+                        "journal_digest": child.loop.journal.digest(), "error": message}
             return {
                 "status": "success" if result.stop_reason is None else "stopped",
                 "output": result.output,

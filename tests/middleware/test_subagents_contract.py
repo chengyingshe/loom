@@ -130,3 +130,47 @@ async def test_two_children_are_capped_by_parent_and_cost_is_reconciled():
     assert parent.loop.ledger.usage.input_tokens == 2
     assert parent.loop.ledger.usage.output_tokens == 2
     assert parent.loop.ledger.usage.cost == 0.0
+
+
+@pytest.mark.asyncio
+async def test_child_with_two_sequential_write_approvals_completes():
+    writes: list[str] = []
+
+    @tool(side_effect="write", requires_approval=True)
+    async def write_value(value: str) -> str:
+        writes.append(value)
+        return value
+
+    child = deep_agent(
+        model=ScriptedModel([
+            {"tool_call": {"name": "write_value", "arguments": {"value": "first"}}},
+            {"tool_call": {"name": "write_value", "arguments": {"value": "second"}}},
+            "child done",
+        ]),
+        tools=[write_value], budget=Budget(steps=6),
+    )
+    parent = deep_agent(model=ScriptedModel(["parent"]), budget=Budget(steps=6))
+    delegated = child.as_tool(read_only=False, parent_ledger=parent.loop.ledger)
+    parent_agent = simple_agent(
+        model=ScriptedModel([{"tool_call": {"name": delegated.name, "arguments": {"task": "write twice"}}}, "done"]),
+        tools=[delegated], budget=Budget(steps=5),
+    )
+    pending = await parent_agent.run("delegate writes")
+    assert isinstance(pending, DeferredToolRequests)
+    result = await pending.resume(pending.pause_token, approve=True)
+    assert writes == ["first", "second"]
+    assert result.output == "done"
+
+
+@pytest.mark.asyncio
+async def test_child_cost_reconcile_is_atomic_and_correctly_labeled():
+    parent = deep_agent(model=ScriptedModel(["parent"]), budget=Budget(steps=10, tokens=1000, cost=1.0))
+    first = deep_agent(model=ScriptedModel([ModelEvent(kind="text", text="a", cost=0.6)]))
+    second = deep_agent(model=ScriptedModel([ModelEvent(kind="text", text="b", cost=0.6)]))
+    a = await first.as_tool(parent_ledger=parent.loop.ledger, budget=Budget(steps=2, cost=0.6)).call(task="a")
+    b = await second.as_tool(parent_ledger=parent.loop.ledger, budget=Budget(steps=2, cost=0.6)).call(task="b")
+    assert a["status"] == "success"
+    assert b["status"] == "stopped"
+    assert b["stop_reason"]["code"] == "cost_exceeded"
+    # Atomic: the rejected reconcile must not partially charge the parent.
+    assert parent.loop.ledger.usage.cost == pytest.approx(0.6)
