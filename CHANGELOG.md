@@ -2,6 +2,28 @@
 
 All notable changes to LOOM are documented here.
 
+## 0.0.6 — 2026-12-15
+
+- Merge the RSI governed self-improvement extension work into main: R1/R2 task suites, calibration runners, cross-process ledger, sandbox suite, and recorded experiment evidence.
+- Make RSI experiment budgets opt-in hard gates; correct ledger accounting and add the Claude Code baseline comparison.
+- Add the deterministic adversarial governance benchmark (`bench/adversarial_governance.py`) with recorded results.
+- Move the documentation site out of this repository to loom-community/docs (https://loom-community.github.io/docs/); remove the in-repo MkDocs sources and docs workflow.
+- Skip RSI sandbox tests on hosts without user namespaces.
+
+## 0.0.5 — 2026-12-14
+
+- Rebuild tool-call history with provider call ids in the OpenAI-compatible adapter: recorded assistant tool_calls are replayed with matching role=tool results, falling back to user-role tool results for unrecorded outputs.
+
+## 0.0.4 — 2026-12-14
+
+- Present tool outputs without call ids as user-role tool results so strict Chat Completions endpoints accept them.
+- Add `OpenAICompatibleModel.from_env()` reading LOOM_MODEL_BASE_URL, LOOM_MODEL_API_KEY/OPENAI_API_KEY, and LOOM_MODEL.
+
+## 0.0.3 — 2026-12-14
+
+- Strip nonstandard fields from tool schemas sent to OpenAI-compatible endpoints (keep name, description, parameters only).
+- Surface model endpoint HTTP errors with status code and response detail instead of opaque failures.
+
 ## 0.0.2 — 2026-12-14
 
 - Rename the PyPI distribution to loom-runtime (loomai was rejected as too similar to an existing project); import name remains loom.
