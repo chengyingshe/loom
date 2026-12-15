@@ -45,6 +45,18 @@ class ReplayIn(BaseModel):
 class ExportIn(BaseModel):
     spec: dict
 
+
+def _export_payload(spec: WorkflowSpec) -> dict:
+    source = spec.to_source()
+    source += (
+        "\n\nif __name__ == \"__main__\":\n"
+        "    from loom.workflow.canonical import spec_hash\n"
+        "    print(f\"spec_hash: {spec_hash(spec)}\")\n"
+    )
+    script_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+    return {"hash": spec_hash(spec), "source": source, "python": source,
+            "python_hash": script_hash, "script_hash": script_hash}
+
 def create_app(db_path: str = "studio.db") -> FastAPI:
     app = FastAPI(title="LOOM Studio")
     lock = threading.Lock()
@@ -92,11 +104,7 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
             spec = WorkflowSpec.model_validate(body.spec)
         except Exception as exc:
             raise HTTPException(422, str(exc)) from exc
-        source = spec.to_source()
-        script_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
-        return {"hash": spec_hash(spec), "source": source,
-                "python": source, "python_hash": script_hash,
-                "script_hash": script_hash}
+        return _export_payload(spec)
 
     @app.get("/api/specs")
     def list_specs():
@@ -113,10 +121,7 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
     def export_spec(sid: str):
         row = get_spec(sid)
         spec = WorkflowSpec.model_validate(row["spec"])
-        source = spec.to_source()
-        script_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
-        return {"id": sid, "hash": spec_hash(spec), "python": source,
-                "python_hash": script_hash, "script_hash": script_hash}
+        return {"id": sid, **_export_payload(spec)}
 
     @app.put("/api/specs/{sid}")
     def update_spec(sid: str, body: SpecIn):
