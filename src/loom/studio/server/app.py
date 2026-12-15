@@ -42,6 +42,9 @@ class ReplayIn(BaseModel):
     events: list[dict] | None = None
     inputs: dict = {}
 
+class ExportIn(BaseModel):
+    spec: dict
+
 def create_app(db_path: str = "studio.db") -> FastAPI:
     app = FastAPI(title="LOOM Studio")
     lock = threading.Lock()
@@ -80,7 +83,20 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         q("INSERT INTO specs VALUES(?,?,?,?,?)", sid, spec.name,
           json.dumps(spec.model_dump(mode="json", by_alias=True)), json.dumps(body.layout), digest)
         return {"id": sid, "name": spec.name, "hash": digest,
-                "report": asdict(report)}
+                "spec": spec.model_dump(mode="json", by_alias=True),
+                "layout": body.layout, "report": asdict(report)}
+
+    @app.post("/api/export")
+    def export_inline(body: ExportIn):
+        try:
+            spec = WorkflowSpec.model_validate(body.spec)
+        except Exception as exc:
+            raise HTTPException(422, str(exc)) from exc
+        source = spec.to_source()
+        script_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+        return {"hash": spec_hash(spec), "source": source,
+                "python": source, "python_hash": script_hash,
+                "script_hash": script_hash}
 
     @app.get("/api/specs")
     def list_specs():
