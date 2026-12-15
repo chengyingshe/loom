@@ -70,7 +70,7 @@ def main():
             "sealed_touched": False,
         },
     )
-    ledger = Ledger(ROOT, calls=1740, cost=78.17, group_calls=400)
+    ledger = Ledger(ROOT)  # no caps: record-only unlimited accounting
     done: dict[str, dict] = {}
     jobs = [(i, task) for i in range(4) for task in tasks]
 

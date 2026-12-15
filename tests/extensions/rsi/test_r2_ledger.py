@@ -79,3 +79,24 @@ def test_cross_process_calls_are_serialized_and_deduplicated(tmp_path):
         process.join(5)
         assert process.exitcode == 0
     assert Ledger(tmp_path).totals()["calls"] == 1
+
+
+def test_budget_caps_are_optional_record_only(tmp_path):
+    # No caps passed: unlimited, accounting still recorded.
+    ledger = Ledger(tmp_path)
+    client = FakeClient()
+    for i in range(5):
+        ledger.call(f"r1/{i}/a", "x", 100, client)
+    assert ledger.totals()["calls"] == 5
+    assert ledger.totals()["cost"] > 0
+
+
+def test_explicit_caps_are_enforced(tmp_path):
+    ledger = Ledger(tmp_path, calls=1, cost=100.0, group_calls=10)
+    client = FakeClient()
+    ledger.call("r1/0/a", "x", 100, client)
+    with pytest.raises(LedgerError, match="budget exhausted"):
+        ledger.call("r1/1/b", "x", 100, client)
+    cost_capped = Ledger(tmp_path / "c", cost=0.0)
+    with pytest.raises(LedgerError, match="budget exhausted"):
+        cost_capped.call("r1/0/a", "x", 100, client)

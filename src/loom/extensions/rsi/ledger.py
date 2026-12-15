@@ -26,7 +26,9 @@ def encode(row):
 
 
 class Ledger:
-    def __init__(self, root: Path, *, calls: int = 600, cost: float = 25.0, group_calls: int = 120):
+    def __init__(self, root: Path, *, calls: int | None = None, cost: float | None = None, group_calls: int | None = None):
+        # Budget caps are optional: omit a cap for record-only (unlimited) accounting;
+        # pass a cap to enforce it as a hard gate.
         self.root = root
         root.mkdir(parents=True, exist_ok=True)
         self.path = root / "ledger.jsonl"
@@ -81,9 +83,9 @@ class Ledger:
                 if (
                     max_tokens < 1
                     or upper + max_tokens > 20000
-                    or len(rows) >= self._limits["calls"]
-                    or sum(r["group"] == group for r in rows) >= self._limits["group_calls"]
-                    or sum(r["cost"] for r in rows) + reserve > self._limits["cost"]
+                    or (self._limits["calls"] is not None and len(rows) >= self._limits["calls"])
+                    or (self._limits["group_calls"] is not None and sum(r["group"] == group for r in rows) >= self._limits["group_calls"])
+                    or (self._limits["cost"] is not None and sum(r["cost"] for r in rows) + reserve > self._limits["cost"])
                 ):
                     raise LedgerError("budget exhausted")
                 entry = {

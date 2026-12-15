@@ -101,7 +101,11 @@ After the corrected cumulative ledger and the `ceef52d` extraction changes, R2 v
 
 ### Record-only unlimited-budget rerun
 
-With budget gates disabled for the rerun (usage remained fully ledgered), the 180-task R2 round cost ¥24.20850. Best seed was index 2 at 30/45 (66.7%), above the 35–60% band; pooled extraction was 52/60 (86.7%), pooled tool workflow 29/60 (48.3%), and pooled code repair 10/60 (16.7%). Seed mean-score spread was 0.2056. The corrected cumulative ledger is ¥156.74066 over 1,200 task-runs, below the approved ¥160/2400 ceiling, but R2 still failed. No R3 or R4 was started.
+With budget gates disabled for the rerun (usage remained fully ledgered), the 180-task R2 round cost ¥24.20850. Best seed was index 2 at 30/45 (66.7%), above the 35–60% band; pooled extraction was 52/60 (86.7%), pooled tool workflow 29/60 (48.3%), and pooled code repair 10/60 (16.7%). Seed mean-score spread was 0.2056. Booked cumulative cost is ¥156.74066 over 1,200 task-runs; including 40 violation-typed real calls (¥5.35072) that latest-row ledger accounting omits, true cumulative spend is about ¥162.09. R2 still failed. No R3 or R4 was started.
+
+### External baseline: Claude Code CLI
+
+Budget caps are optional throughout: omit them for record-only accounting, pass them to enforce hard gates (Ledger calls/cost/group caps and experiment caps alike). As an external reference, the Claude Code CLI was run on 15 dev tasks (5 per category, seed 1701; evidence in evidence/claude-code-baseline/): extraction 4/5 (mean 0.80), tool workflow 0/5 (mean 0.00; it cannot call the RSI tool simulator, so final fields only, journal legality not comparable), code repair 0/5 (mean 0.18), overall 4/15 (mean 0.33). Its model backend was the local CLI configuration, not locked to gpt-5.6-sol. This is a same-task-set reference only: a full coding agent and workflow-spec evolution are different morphologies, and no general superiority claim follows.
 
 ### Non-goals and red lines
 
@@ -178,6 +182,10 @@ M4 真实实验**没有满足预注册成功标准**。四个臂和最佳种子�
 
 可能归因包括提议质量、缩放/级联效应、任务区分度不足以及单候选种群塌缩。这些只是后续研究假设，不是已证实的原因。报告不得只报赢家，也不得暗示 RSI 已被证明有效。实验环境中保留的证据报告为 `/home/ubuntu/loom-rsi-m4b-report.md` 和 `/home/ubuntu/loom-rsi-m4b/report.md`。
 
+### 外部基线：Claude Code CLI
+
+预算上限全程可选：不传即只记账不限额，传了才启用硬门（Ledger 的 calls/cost/group 上限与实验上限一致）。外部参照：Claude Code CLI 在 dev 15 题（每类 5 题，seed 1701，证据 evidence/claude-code-baseline/）上 extraction 4/5（mean 0.80）、tool workflow 0/5（mean 0.00；无法调用 RSI 工具模拟器，只比最终字段，journal 合法性不可比）、code repair 0/5（mean 0.18），总计 4/15（mean 0.33）。其模型后端为本机 CLI 配置，未锁定 gpt-5.6-sol。这只是同任务集参照：完整 coding agent 与 workflow-spec 进化形态不同，不构成全面强弱结论。
+
 ### 非目标与红线
 
 RSI 不会自主修改 LOOM Core、policy、预算、evaluator、journal、sealed 任务或晋升门禁；不会自部署、自晋升，也不会因导入包而开启。它不是通用自主优化器、生产可靠性声明或人工审查的替代品。不得向提议者暴露 sealed 答案或凭据；不得为挽救结果而削弱硬门禁；不得修改 M4 sealed 任务集或其证据；不得把候选清单表述为批准结果。
@@ -210,4 +218,4 @@ R2 v3 对齐 `ceef52d` 并修正累计账本后，完整执行 180 个 task-run�
 
 ### 不限额只记账重跑
 
-关闭预算硬门但继续完整记账后，R2 180-task 重跑实际成本 ¥24.20850。最佳 seed 为索引 2，30/45（66.7%，高于 35–60%）；合并 extraction 为 52/60（86.7%）、tool workflow 为 29/60（48.3%）、code repair 为 10/60（16.7%）。seed 平均分差 0.2056。修正后的累计账本为 ¥156.74066、1,200 task-run，低于批准的 ¥160/2400 上限，但 R2 仍失败，因此没有启动 R3 或 R4。
+关闭预算硬门但继续完整记账后，R2 180-task 重跑实际成本 ¥24.20850。最佳 seed 为索引 2，30/45（66.7%，高于 35–60%）；合并 extraction 为 52/60（86.7%）、tool workflow 为 29/60（48.3%）、code repair 为 10/60（16.7%）。seed 平均分差 0.2056。入账累计为 ¥156.74066、1,200 task-run；计入 40 条 violation 类型真实调用 ¥5.35072（latest-row 账本口径未计），真实累计约 ¥162.09。R2 仍失败，因此没有启动 R3 或 R4。
