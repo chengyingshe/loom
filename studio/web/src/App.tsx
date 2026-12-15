@@ -13,6 +13,7 @@ import {
   type Approval, type JournalRow,
 } from './studio';
 import { WorkflowNode } from './WorkflowNode';
+import { NODE_FIELDS, configToForm, formToConfig, parseConfigEdit, type FormValues } from './nodeConfig';
 import './style.css';
 
 const API = '/api';
@@ -34,6 +35,7 @@ function App() {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [configText, setConfigText] = useState('{}');
   const [configError, setConfigError] = useState('');
+  const [formValues, setFormValues] = useState<FormValues>({ _unknown: {} });
 
   useEffect(() => {
     fetch(`${API}/registry`)
@@ -53,7 +55,10 @@ function App() {
 
   useEffect(() => {
     const node = nodes.find((item) => item.id === selectedId);
-    setConfigText(JSON.stringify(node?.data.config ?? {}, null, 2));
+    const cfg = (node?.data.config ?? {}) as Record<string, unknown>;
+    const nodeType = node?.data.type ?? '';
+    setFormValues(configToForm(nodeType, cfg));
+    setConfigText(JSON.stringify(cfg, null, 2));
     setConfigError('');
   }, [selectedId]);
 
@@ -107,19 +112,31 @@ function App() {
 
   const applyConfig = () => {
     if (!selectedId) return;
-    try {
-      const parsed: unknown = JSON.parse(configText);
-      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-        throw new Error('Config must be a JSON object');
-      }
-      setNodes((items) => items.map((node) => node.id === selectedId
-        ? { ...node, data: { ...node.data, config: parsed } }
-        : node));
-      setConfigError('');
-      setMessage('Config applied');
-    } catch (error) {
-      setConfigError(error instanceof Error ? error.message : 'Invalid JSON');
+    const nodeType = nodes.find((n) => n.id === selectedId)?.data.type ?? '';
+    const result = parseConfigEdit(nodeType, configText, formValues);
+    if (!result.ok) {
+      setConfigError(result.error);
+      return;
     }
+    setFormValues(result.form);
+    const nextConfig = formToConfig(nodeType, result.form);
+    setNodes((items) => items.map((node) => node.id === selectedId
+      ? { ...node, data: { ...node.data, config: nextConfig } }
+      : node));
+    setConfigError('');
+    setMessage('Config applied');
+  };
+
+  const updateFormField = (key: string, value: unknown) => {
+    if (!selectedId) return;
+    const nodeType = nodes.find((n) => n.id === selectedId)?.data.type ?? '';
+    const nextForm = { ...formValues, [key]: value };
+    setFormValues(nextForm);
+    const nextConfig = formToConfig(nodeType, nextForm);
+    setConfigText(JSON.stringify(nextConfig, null, 2));
+    setNodes((items) => items.map((node) => node.id === selectedId
+      ? { ...node, data: { ...node.data, config: nextConfig } }
+      : node));
   };
 
   const addNode = (type: string) => {
@@ -298,6 +315,45 @@ function App() {
               <select id="node-type" value={selected.data.type} onChange={(event) => updateNode('type', event.target.value)}>
                 {propertyTypes.map((type) => <option key={type} value={type}>{type}</option>)}
               </select>
+              {(NODE_FIELDS[selected.data.type] ?? []).map((field) => {
+                const val = formValues[field.key] ?? '';
+                const displayValue = field.type === 'json' && typeof val === 'object' && val !== null
+                  ? JSON.stringify(val, null, 2)
+                  : String(val ?? '');
+                return (
+                  <div key={field.key} className="config-field">
+                    <label htmlFor={`cfg-${field.key}`}>{field.label}</label>
+                    {field.type === 'select' ? (
+                      <select
+                        id={`cfg-${field.key}`}
+                        value={displayValue}
+                        onChange={(e) => updateFormField(field.key, e.target.value)}
+                      >
+                        <option value="">—</option>
+                        {(field.options ?? []).map((opt) => (
+                          <option key={opt} value={opt}>{opt}</option>
+                        ))}
+                      </select>
+                    ) : field.type === 'textarea' || field.type === 'json' ? (
+                      <textarea
+                        id={`cfg-${field.key}`}
+                        value={displayValue}
+                        onChange={(e) => updateFormField(field.key, e.target.value)}
+                        placeholder={field.hint}
+                        rows={field.type === 'json' ? 3 : 2}
+                      />
+                    ) : (
+                      <input
+                        id={`cfg-${field.key}`}
+                        type={field.type === 'number' ? 'number' : 'text'}
+                        value={displayValue}
+                        onChange={(e) => updateFormField(field.key, e.target.value)}
+                        placeholder={field.hint}
+                      />
+                    )}
+                  </div>
+                );
+              })}
               <label htmlFor="node-config">Config (JSON)</label>
               <textarea
                 id="node-config"
