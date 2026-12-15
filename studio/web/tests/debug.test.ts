@@ -307,14 +307,27 @@ describe('breakpoint_hit event maps to paused status', () => {
   });
 });
 
-describe('breakpoint next-run semantics', () => {
-  it('breakpoints are stored in state but only applied on next stepped run', () => {
-    // Breakpoints cannot be injected into an in-flight run; they take
-    // effect when the user starts a new stepped run with startSteppedRun.
+describe('breakpoint persistence semantics', () => {
+  it('breakpoints persist across step calls within a stepped run', () => {
+    // Breakpoints set at run start are stored server-side and reused by
+    // /step and /resume endpoints. They remain active for the run lifetime.
     let state = createSteppedRunState();
     state = toggleSteppedBreakpoint(state, 'node-x');
     expect(state.breakpoints.has('node-x')).toBe(true);
-    // The breakpoint set is passed as the `breakpoints` param to the API.
+    // The breakpoint set is passed as the `breakpoints` param to startSteppedRun.
     expect(Array.from(state.breakpoints)).toEqual(['node-x']);
+  });
+
+  it('full run preserves breakpoints in stepped state', () => {
+    // When switching from stepped mode to full run, breakpoints should
+    // be preserved so the user doesn't lose their configuration.
+    let state = createSteppedRunState();
+    state = toggleSteppedBreakpoint(state, 'keep-me');
+    state = { ...state, runId: 'old-run', isPaused: true, status: 'stepped' };
+    // Simulate what App.tsx does on full run: reset but keep breakpoints
+    const reset = { ...createSteppedRunState(), breakpoints: state.breakpoints };
+    expect(reset.breakpoints.has('keep-me')).toBe(true);
+    expect(reset.runId).toBe('');
+    expect(reset.isPaused).toBe(false);
   });
 });

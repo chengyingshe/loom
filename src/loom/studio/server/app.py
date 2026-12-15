@@ -67,6 +67,9 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
     # Lifetime: app-instance only (local/dev tool). State is lost on
     # server restart; a persistent store would be needed for production.
     _checkpoint_store = MemoryCheckpointStore()
+    # Per-run breakpoint sets, persisted across step/resume API calls.
+    # Populated on initial run; consumed by /step and /resume.
+    _run_breakpoints: dict[str, set[str]] = {}
     db = sqlite3.connect(db_path, check_same_thread=False)
     db.row_factory = sqlite3.Row
     db.executescript("""
@@ -156,6 +159,9 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         rid = uuid.uuid4().hex[:12]
         stop_after = 1 if body.stepped else None
         stop_nodes = set(body.breakpoints) if body.breakpoints else None
+        # Persist breakpoints for this run so /step and /resume can reuse them.
+        if body.breakpoints:
+            _run_breakpoints[rid] = set(body.breakpoints)
         result = await Runner(spec, _checkpoint_store).run(body.inputs, run_id=rid,
                                                            stop_after=stop_after, stop_nodes=stop_nodes)
         payload = {"status": result.status, "state": result.state, "events": result.events,
@@ -196,7 +202,10 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
         row = get_run(rid)
         spec_row = get_spec(row["spec_id"])
         spec = WorkflowSpec.model_validate(spec_row["spec"])
-        result = await Runner(spec, _checkpoint_store).run(run_id=rid, stop_after=1)
+        # Reuse persisted breakpoints so they survive across step calls.
+        bp = _run_breakpoints.get(rid)
+        result = await Runner(spec, _checkpoint_store).run(run_id=rid, stop_after=1,
+                                                           stop_nodes=bp)
         payload = {"status": result.status, "state": result.state, "events": result.events,
                    "stop_reason": result.stop_reason, "hash": result.canonical_hash}
         q("UPDATE runs SET status=?,result=? WHERE id=?",

@@ -204,3 +204,31 @@ def test_step_does_not_rerun_completed_nodes(tmp_path):
     completed = [e["activation_id"] for e in r3["events"] if e.get("kind") == "node_completed"]
     assert len(completed) == 3
     assert set(completed) == {"a", "b", "c"}
+
+
+def test_breakpoint_persists_across_step_calls(tmp_path):
+    """Breakpoints set at run start must persist across subsequent /step calls."""
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    # Start stepped run with breakpoint on 'c'
+    r1 = c.post(f"/api/specs/{sid}/runs",
+                json={"inputs": {}, "stepped": True, "breakpoints": ["c"]}).json()
+    assert r1["status"] == "stepped"
+    completed1 = [e["activation_id"] for e in r1["events"] if e.get("kind") == "node_completed"]
+    assert completed1 == ["a"]
+    # Step again: executes 'b', should still be 'stepped' (not hit breakpoint yet)
+    r2 = c.post(f"/api/runs/{r1['id']}/step", json={}).json()
+    assert r2["status"] == "stepped"
+    completed2 = [e["activation_id"] for e in r2["events"] if e.get("kind") == "node_completed"]
+    assert "b" in completed2
+    # Step again: should hit breakpoint on 'c' BEFORE executing it
+    r3 = c.post(f"/api/runs/{r2['id']}/step", json={}).json()
+    assert r3["status"] == "breakpoint"
+    assert r3["stop_reason"] == "breakpoint:c"
+    completed3 = [e["activation_id"] for e in r3["events"] if e.get("kind") == "node_completed"]
+    assert "c" not in completed3
+    # Resume to finish
+    r4 = c.post(f"/api/runs/{r3['id']}/resume", json={}).json()
+    assert r4["status"] == "completed"
+    all_completed = [e["activation_id"] for e in r4["events"] if e.get("kind") == "node_completed"]
+    assert set(all_completed) == {"a", "b", "c"}

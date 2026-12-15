@@ -47,8 +47,8 @@
 4. 实现前端 API 函数 + SteppedRunState → 12 个 vitest PASS
 
 ### 全量测试结果
-- **Vitest**: 5 suites, **134 tests all passed**（原 121 + 新 13）
-- **Backend pytest**: **28/28 passed**（原 22 + 新 6）
+- **Vitest**: 5 suites, **135 tests all passed**（原 121 + 新 14）
+- **Backend pytest**: **29/29 passed**（原 22 + 新 7）
 - **TypeScript build**: `tsc -b` clean
 - **Vite build**: production bundle OK (363 KB JS, 21 KB CSS)
 
@@ -62,8 +62,16 @@
 
 ## 清理记录
 
+### Round 1
 - 删除 runner step-limit 重复 checkpoint save（done.add 后的 cp.save 已足够）
 - Full run 时重置 stepped debug state，避免 cursor 控件被 runId 隐藏
 - Server comment 明确 MemoryCheckpointStore 仅 app 生命周期
-- UI breakpoint toggle tooltip 标注 "applied on next stepped run"
-- 新增 vitest 文档化 breakpoint next-run 语义
+- UI breakpoint toggle tooltip 标注断点生效时机
+- 新增 vitest 文档化 breakpoint 语义
+
+### Round 2
+- **Full run 保留 breakpoints Set**：`runWorkflow` 重置 stepped state 时不再清空用户断点
+- **Breakpoint 跨 step/resume 持久化**：server 新增 `_run_breakpoints` per-run map，初始 run 时存入，`/step` 读取并传给 Runner `stop_nodes`，确保断点在多次 step 调用间不丢失
+- **Tooltip 修正**：改为 "active during this stepped run and subsequent steps"（准确反映后端持久化语义）
+- **新增 pytest**：`test_breakpoint_persists_across_step_calls` — 验证带 breakpoint 的 stepped run 在多次 /step 后仍触发 breakpoint_hit
+- **新增 vitest**：full run 保留 breakpoints、breakpoint 跨 step 持久化语义
