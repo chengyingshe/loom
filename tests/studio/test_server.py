@@ -8,8 +8,8 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from loom.studio.server.app import create_app
 from loom.studio.importer import import_source
+from loom.studio.server.app import create_app
 from loom.workflow import spec_hash
 
 ROOT = Path(__file__).resolve().parents[2]
