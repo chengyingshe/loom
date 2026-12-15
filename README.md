@@ -35,7 +35,7 @@ The hard part of production agents is not one model call, but everything around 
 Requires Python 3.11 or newer. Once the first release is published, install the package with pip:
 
 ```bash
-pip install loom-runtime  # available after the v0.0.1 release
+pip install loom-runtime==0.0.5
 ```
 
 For development from source:
@@ -77,7 +77,9 @@ Examples are executable specifications, written before the framework they exerci
 
 ## Documentation
 
-The bilingual documentation is published at [LOOM documentation](https://loom-community.github.io/loom/). Start with the [English quickstart](https://loom-community.github.io/loom/en/quickstart/) or [中文快速开始](https://loom-community.github.io/loom/zh/quickstart/).
+The bilingual documentation is published at [LOOM documentation](https://loom-community.github.io/docs/). Start with the [English quickstart](https://loom-community.github.io/docs/en/quickstart/) or [中文快速开始](https://loom-community.github.io/docs/zh/quickstart/).
+
+Current release: `loom-runtime` 0.0.5. Benchmark reports are [external harness results](bench/EXTERNAL-RESULTS.md) and [adversarial governance results](bench/ADVERSARIAL-RESULTS.md).
 
 Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete design, WorkflowSpec IR, benchmark plan, and development plan.
 

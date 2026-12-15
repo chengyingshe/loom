@@ -65,16 +65,18 @@ Examples 是可执行规格，先于框架实现编写：
 
 ## 文档
 
-双语文档发布在 [LOOM 文档站](https://chengyingshe.github.io/loom/)，从[中文快速开始](https://chengyingshe.github.io/loom/zh/quickstart/)或 [English quickstart](https://chengyingshe.github.io/loom/en/quickstart/) 开始。
+双语文档发布在 [LOOM 文档站](https://loom-community.github.io/docs/)，从[中文快速开始](https://loom-community.github.io/docs/zh/quickstart/)或 [English quickstart](https://loom-community.github.io/docs/en/quickstart/) 开始。
+
+当前发布版本：`loom-runtime` 0.0.5。评测报告见[外部 harness 结果](bench/EXTERNAL-RESULTS.md)和[对抗治理结果](bench/ADVERSARIAL-RESULTS.md)。
 
 设计文档在 [`docs/design/`](docs/design/)：PRD、完整设计、WorkflowSpec IR、评测计划、开发计划。
 
 ## 状态与路线图
 
-- **P0 Core + Workflow** — 进行中。出口门：Example 1–3 全绿、崩溃恢复零重复副作用、replay 100 次一致。
-- **P1 Harness + 扩展** — 预设、MCP/Skills、三级信任；首个自用验证为人工确认发送的自动建联 Agent。
-- **P2 Studio** — AST 导入、画布编排、脚本导出。
-- **P3 发布** — PyPI 包 `loomai`（`import loom`），与主流 harness 的预注册评测对比。
+- **P0 Core + Workflow** — 已完成：Example 1–3、崩溃恢复和 100 次 replay 检查均通过。
+- **P1 Harness + 扩展** — 已完成：预设、MCP/Skills、三级信任、深度研究和医疗 demo，以及人工确认发送验证。
+- **Studio** — 已完成：AST 导入、画布编排、脚本导出和往返示例。
+- **P3 发布** — `loom-runtime` 0.0.5 已发布到 PyPI，并完成预注册 harness 对比与对抗治理基准。
 
 ## 参与贡献
 
