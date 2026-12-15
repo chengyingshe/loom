@@ -60,6 +60,10 @@ class SkillLoader:
         script_path = _script_path(script, source_path.parent) if script else None
         script_hash = _file_hash(script_path) if script_path else ""
         actual_trust = TrustLevel(trust or self.trust)
+        if actual_trust is TrustLevel.CATALOG and self.registry is None:
+            raise PermissionError("catalog-trusted skill requires a catalog registry")
+        permissions = _metadata_list(metadata.get("permissions", ()), "permissions")
+        scope = _metadata_list(metadata.get("scope", ()), "scope")
         # trust/requires_approval in untrusted document metadata are deliberately ignored.
         requires_approval = actual_trust == TrustLevel.EXTERNAL
         content_hash = _hash(text)
@@ -86,6 +90,7 @@ class SkillLoader:
                 skill.name, "skill", skill, skill.description, actual_trust,
                 requires_approval=skill.requires_approval,
                 description_hash=skill.description_hash, source=str(source_path),
+                permissions=permissions, scope=scope,
             ))
         return skill
 
@@ -121,6 +126,16 @@ class SkillLoader:
 
 def _hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _metadata_list(value: Any, field: str) -> tuple[str, ...]:
+    if value in (None, "", ()):
+        return ()
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise ValueError(f"frontmatter {field} must be a string list")
+    return tuple(value)
 
 
 def _file_hash(path: Path) -> str:
@@ -202,6 +217,15 @@ def _scalar(raw: str) -> Any:
         try:
             return json.loads(raw)
         except json.JSONDecodeError as exc:
+            try:
+                value = ast.literal_eval(raw)
+            except (SyntaxError, ValueError) as second:
+                if raw.endswith("]"):
+                    value = [item.strip().strip("\"'") for item in raw[1:-1].split(",") if item.strip()]
+                else:
+                    raise ValueError("invalid frontmatter collection") from second
+            if isinstance(value, (list, dict)):
+                return value
             raise ValueError("invalid frontmatter collection") from exc
     if raw.lower() in {"true", "false"}:
         return raw.lower() == "true"

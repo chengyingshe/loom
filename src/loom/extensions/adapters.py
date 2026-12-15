@@ -51,4 +51,10 @@ def extension_to_tool(extension: Extension | Skill, *, loader: SkillLoader | Non
 
 
 def extensions_to_tools(extensions: Iterable[Extension | Skill], *, loader: SkillLoader | None = None) -> list[Tool]:
-    return [extension_to_tool(item, loader=loader) for item in extensions]
+    tools = [extension_to_tool(item, loader=loader) for item in extensions]
+    seen: set[str] = set()
+    for tool in tools:
+        if tool.name in seen:
+            raise ValueError(f"duplicate extension tool: {tool.name}")
+        seen.add(tool.name)
+    return tools
