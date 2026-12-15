@@ -7,13 +7,17 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import json
 import sys
+import typing
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.request import Request, urlopen
 
 from .registry import Extension, ExtensionRegistry, TrustLevel
+from loom.core.policy import Policy
+from loom.core.types import Action
 
 
 ERR_TIMEOUT = "timeout"
@@ -225,10 +229,35 @@ class MCPError(RuntimeError):
 
 class MCPServer:
     """Expose named callables as MCP tools over newline-delimited stdio JSON-RPC."""
-    def __init__(self, tools: dict[str, Any] | None = None, *, workflow=None, agent=None):
+    def __init__(self, tools: dict[str, Any] | None = None, *, workflow=None, agent=None,
+                 policy: Policy | None = None):
         self.tools = dict(tools or {})
         if workflow is not None: self.tools.setdefault("loom_workflow", workflow)
         if agent is not None: self.tools.setdefault("loom_agent", agent)
+        self.policy = policy or Policy()
+
+    @staticmethod
+    def _schema(fn: Any) -> dict[str, Any]:
+        hints = typing.get_type_hints(fn)
+        properties: dict[str, Any] = {}
+        required: list[str] = []
+        for parameter in inspect.signature(fn).parameters.values():
+            if parameter.kind in (parameter.VAR_POSITIONAL, parameter.VAR_KEYWORD):
+                continue
+            annotation = hints.get(parameter.name, parameter.annotation)
+            kind = {str: "string", int: "integer", float: "number", bool: "boolean"}.get(annotation, "string")
+            properties[parameter.name] = {"type": kind}
+            if parameter.default is inspect.Parameter.empty:
+                required.append(parameter.name)
+        return {"type": "object", "properties": properties, "required": required}
+
+    @staticmethod
+    def _validate(schema: dict[str, Any], arguments: dict[str, Any]) -> None:
+        properties = schema["properties"]
+        missing = [name for name in schema["required"] if name not in arguments]
+        unknown = [name for name in arguments if name not in properties]
+        if missing or unknown:
+            raise ValueError(f"invalid arguments: missing={missing}, unknown={unknown}")
 
     async def serve(self, reader=None, writer=None):
         reader = reader or asyncio.StreamReader()
@@ -239,14 +268,63 @@ class MCPServer:
             transport, protocol = await loop.connect_write_pipe(asyncio.Protocol, sys.stdout.buffer)
             writer = asyncio.StreamWriter(transport, protocol, reader, loop)
         while line := await reader.readline():
-            msg = json.loads(line); method = msg.get("method"); ident = msg.get("id")
-            if method == "initialize": result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "loom", "version": "0.0.1"}}
-            elif method == "notifications/initialized": continue
-            elif method == "tools/list": result = {"tools": [{"name": n, "description": getattr(f, "__doc__", "") or "", "inputSchema": {"type": "object"}} for n, f in self.tools.items()]}
+            try:
+                msg = json.loads(line)
+            except (TypeError, json.JSONDecodeError):
+                await self._write(writer, None, error={"code": -32700, "message": "Parse error"})
+                continue
+            ident = msg.get("id") if isinstance(msg, dict) else None
+            if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or not isinstance(msg.get("method"), str):
+                await self._write(writer, None, error={"code": -32600, "message": "Invalid Request"})
+                continue
+            method = msg["method"]
+            if method == "initialize":
+                result = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": {"name": "loom", "version": "0.0.1"}}
+            elif method == "notifications/initialized":
+                continue
+            elif method == "tools/list":
+                result = {"tools": [{"name": n, "description": getattr(f, "__doc__", "") or "", "inputSchema": self._schema(f)} for n, f in self.tools.items()]}
             elif method == "tools/call":
+                params = msg.get("params")
                 try:
-                    fn = self.tools[msg["params"]["name"]]; value = fn(**msg["params"].get("arguments", {})); value = await value if hasattr(value, "__await__") else value
-                    result = {"content": [{"type": "text", "text": json.dumps(value, default=str)}]}
-                except Exception as exc: result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
-            else: result = {}
-            if ident is not None: writer.write((json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}) + "\n").encode()); await writer.drain()
+                    if not isinstance(params, dict) or not isinstance(params.get("name"), str):
+                        raise ValueError("missing tool name")
+                    name = params["name"]
+                    fn = self.tools[name]
+                    arguments = params.get("arguments", {})
+                    if not isinstance(arguments, dict):
+                        raise ValueError("arguments must be an object")
+                    schema = self._schema(fn)
+                    self._validate(schema, arguments)
+                    bound = inspect.signature(fn).bind(**arguments)
+                    bound.apply_defaults()
+                    effective_arguments = dict(bound.arguments)
+                    effect = effective_arguments.get("side_effect", "read")
+                    action_args = {**effective_arguments, "side_effect": effect}
+                    decision = self.policy.check(Action(kind="tool", name=name, args=action_args))
+                    if decision != "allow":
+                        raise PermissionError("approval required for tool call")
+                    value = fn(**arguments)
+                    value = await value if inspect.isawaitable(value) else value
+                    result = {"isError": False, "content": [{"type": "text", "text": json.dumps(value, default=str)}]}
+                except KeyError:
+                    await self._write(writer, ident, error={"code": -32602, "message": "unknown tool"})
+                    continue
+                except ValueError as exc:
+                    await self._write(writer, ident, error={"code": -32602, "message": str(exc)})
+                    continue
+                except PermissionError as exc:
+                    result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+                except Exception as exc:
+                    result = {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+            else:
+                await self._write(writer, ident, error={"code": -32601, "message": "Method not found"})
+                continue
+            if ident is not None:
+                await self._write(writer, ident, result=result)
+
+    async def _write(self, writer, ident, *, result=None, error=None):
+        payload = {"jsonrpc": "2.0", "id": ident}
+        payload["error" if error is not None else "result"] = error if error is not None else result
+        writer.write((json.dumps(payload) + "\n").encode())
+        await writer.drain()
