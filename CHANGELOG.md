@@ -11,6 +11,7 @@ All notable changes to LOOM are documented here.
 - `Agent.as_tool.allowlist` narrows child-visible tools without widening permissions; `max_depth/depth` reject recursive delegation beyond the configured bound; the envelope fields provide stable success, stopped, denied, and error shapes; each child gets a fresh middleware/context stack; the delegate schema requires `task`; and `parent_ledger` caps and reconciles child steps/tokens/cost. These additions preserve old calls when omitted, while enabling explicit parent budgeting and approval boundaries.
 - `coding_agent(workspace=...)` now constrains the default local sandbox to that workspace; callers using a custom sandbox retain full control.
 - Child delegation now resumes sequential approval pauses until a terminal result (bounded), reconciles child usage on every terminal path, and `UsageLedger.reconcile_child` validates steps/tokens/cost/wall-time projections atomically before mutating the parent ledger, reporting the actual exceeded dimension.
+- Thicken the workflow engine with crash-safe checkpoint recovery, idempotent pending writes, explicit parallel joins and gate retry edges, auditable child-budget settlement, and journal replay/fork time travel.
 
 ## 0.0.6 — 2026-12-15
 

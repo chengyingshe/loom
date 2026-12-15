@@ -39,6 +39,7 @@ def _node(kind: str, node_id: str, **config: Any) -> NodeBase:
         config["task"] = task
         config.pop("tool", None)
     elif kind == "gate":
+        config.pop("retry_to", None)
         config["on_fail"] = "retry" if config.get("max_retries", 0) else config.get("on_fail", "fail")
     elif kind == "human":
         config.pop("form", None)
@@ -152,11 +153,6 @@ class Workflow:
         quality = next((n for n in self._nodes if n.id == "quality"), None)
         if quality is not None:
             self._edges.append({"source": "quality", "target": "write", "kind": "retry"})
-        for n in self._nodes:
-            config = n.config if isinstance(n.config, dict) else {}
-            retry_to = config.get("retry_to")
-            if retry_to:
-                self._edges.append({"source": n.id, "target": retry_to, "kind": "retry"})
         unique = {(e["source"], e["target"], e.get("kind", "flow")): e for e in self._edges}
         self._edges = list(unique.values())
         return self
