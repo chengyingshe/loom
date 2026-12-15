@@ -209,6 +209,32 @@ export function formToConfig(nodeType: string, form: FormValues): Record<string,
 }
 
 /**
+ * Apply a raw text-input edit to one form field.
+ *
+ * `bool_or_text` fields render as a plain text input, so the string the user
+ * types cannot tell `true` (the boolean) from `"true"` (the string). The
+ * disambiguating context is the *previous* value of that field: only when it
+ * was already a boolean do the literals `true`/`false` mean the boolean again.
+ * Every other case keeps the raw string, so a legitimate string→bool value
+ * (e.g. `expr: "true"`) is never silently converted.
+ *
+ * Returns a new form object; the input form is not mutated.
+ */
+export function applyFieldInput(
+  nodeType: string,
+  form: FormValues,
+  key: string,
+  raw: string,
+): FormValues {
+  const field = (NODE_FIELDS[nodeType] ?? []).find((f) => f.key === key);
+  if (field?.type === 'bool_or_text' && typeof form[key] === 'boolean') {
+    if (raw === 'true') return { ...form, [key]: true };
+    if (raw === 'false') return { ...form, [key]: false };
+  }
+  return { ...form, [key]: raw };
+}
+
+/**
  * Parse a JSON text edit into form values. Returns an error result if the
  * JSON is invalid or not an object. The previous form is NOT modified on error.
  */

@@ -11,3 +11,6 @@ build/
 .DS_Store
 node_modules/
 site/
+*.tsbuildinfo
+studio/web/vite.config.js
+studio/web/vite.config.d.ts

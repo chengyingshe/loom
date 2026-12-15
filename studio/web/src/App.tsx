@@ -13,7 +13,7 @@ import {
   type Approval, type JournalRow,
 } from './studio';
 import { WorkflowNode } from './WorkflowNode';
-import { NODE_FIELDS, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
+import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
 import './style.css';
 
 const API = '/api';
@@ -329,12 +329,11 @@ function App() {
                   : field.type === 'bool_or_text' && typeof val === 'boolean'
                     ? String(val)
                     : String(val ?? '');
-                const handleBoolOrTextChange = (raw: string) => {
-                  if (field.type === 'bool_or_text') {
-                    if (raw === 'true') { updateFormField(field.key, true); return; }
-                    if (raw === 'false') { updateFormField(field.key, false); return; }
-                  }
-                  updateFormField(field.key, raw);
+                // `bool_or_text` inputs are plain text, so only the previous
+                // value tells `true` (boolean) from `"true"` (string).
+                const handleFieldInput = (raw: string) => {
+                  const nextForm = applyFieldInput(selected.data.type, formValues, field.key, raw);
+                  updateFormField(field.key, nextForm[field.key]);
                 };
                 return (
                   <div key={field.key} className="config-field">
@@ -363,7 +362,7 @@ function App() {
                         id={`cfg-${field.key}`}
                         type={field.type === 'number' ? 'number' : 'text'}
                         value={displayValue}
-                        onChange={(e) => handleBoolOrTextChange(e.target.value)}
+                        onChange={(e) => handleFieldInput(e.target.value)}
                         placeholder={field.hint}
                       />
                     )}

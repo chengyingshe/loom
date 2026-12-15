@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NODE_FIELDS,
+  applyFieldInput,
   configToForm,
   formToConfig,
   parseConfigEdit,
@@ -398,5 +399,68 @@ describe('syncFormForTypeChange (I1 fix)', () => {
     const fresh = configToForm('gate', config);
     const synced = syncFormForTypeChange('gate', config, { _unknown: {} });
     expect(synced).toEqual(fresh);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M1 re-review: string 'true'/'false' must not be coerced to boolean when the
+// underlying config value is a string (only a boolean original may become bool).
+// ---------------------------------------------------------------------------
+describe('bool_or_text input edits (M1 re-review fix)', () => {
+  it('keeps string "true" as a string when the original value was a string', () => {
+    const form = configToForm('rule', { expr: 'true' });
+    expect(form.expr).toBe('true');
+    const next = applyFieldInput('rule', form, 'expr', 'true');
+    expect(next.expr).toBe('true');
+    expect(typeof next.expr).toBe('string');
+    expect(formToConfig('rule', next)).toEqual({ expr: 'true' });
+  });
+
+  it('keeps string "false" as a string when the original value was a string', () => {
+    const form = configToForm('rule', { condition: 'false' });
+    const next = applyFieldInput('rule', form, 'condition', 'false');
+    expect(next.condition).toBe('false');
+    expect(formToConfig('rule', next)).toEqual({ condition: 'false' });
+  });
+
+  it('keeps string "true" typed into a previously empty field as a string', () => {
+    const form = configToForm('rule', {});
+    const next = applyFieldInput('rule', form, 'expr', 'true');
+    expect(next.expr).toBe('true');
+    expect(typeof next.expr).toBe('string');
+  });
+
+  it('preserves typed "true" over an existing boolean as boolean true', () => {
+    const form = configToForm('rule', { expr: true });
+    expect(form.expr).toBe(true);
+    const next = applyFieldInput('rule', form, 'expr', 'true');
+    expect(next.expr).toBe(true);
+  });
+
+  it('preserves typed "false" over an existing boolean as boolean false', () => {
+    const form = configToForm('rule', { condition: false });
+    const next = applyFieldInput('rule', form, 'condition', 'false');
+    expect(next.condition).toBe(false);
+  });
+
+  it('a boolean original stays boolean after an unrelated edit round-trips', () => {
+    const form = configToForm('rule', { fn: 'check', expr: true });
+    const next = applyFieldInput('rule', form, 'fn', 'other');
+    expect(next.expr).toBe(true);
+    expect(formToConfig('rule', next)).toEqual({ fn: 'other', expr: true });
+  });
+
+  it('falls back to the raw string when editing a field that has no previous value', () => {
+    const form = configToForm('rule', { fn: 'check' });
+    const next = applyFieldInput('rule', form, 'expr', 'x > 0');
+    expect(next.expr).toBe('x > 0');
+    const boolish = applyFieldInput('rule', form, 'expr', 'true');
+    expect(boolish.expr).toBe('true');
+  });
+
+  it('does not touch non-bool_or_text field values', () => {
+    const form = configToForm('llm', { model: { name: 'gpt-4' } });
+    const next = applyFieldInput('llm', form, 'temperature', '0.7');
+    expect(next.temperature).toBe('0.7');
   });
 });
