@@ -99,6 +99,10 @@ The approved additional calibration budget allowed one complete four-seed 180-ta
 
 After the corrected cumulative ledger and the `ceef52d` extraction changes, R2 v3 completed 180 task-runs at ¥24.83142. Its best seed was 27/45 (60.0%), spread 0.1126; pooled extraction was 50/60 (83.3%), tool workflow 21/60 (35.0%), and code repair 11/60 (18.3%), so the category gate failed. The final allowed knob round increased extraction noise again. It completed 180 task-runs at ¥25.87074. Best seed was 28/45 (62.2%, above the band), pooled extraction 50/60 (83.3%, above the band), tool workflow 21/60 (35.0%), code repair 19/60 (31.7%), and seed spread 0.1998. Corrected cumulative accounting is ¥132.53216 over 1,020 task-runs, below the approved ¥160/2400 caps. R3 and R4 remain unrun because R2 still fails.
 
+### Record-only unlimited-budget rerun
+
+With budget gates disabled for the rerun (usage remained fully ledgered), the 180-task R2 round cost ¥24.20850. Best seed was index 2 at 30/45 (66.7%), above the 35–60% band; pooled extraction was 52/60 (86.7%), pooled tool workflow 29/60 (48.3%), and pooled code repair 10/60 (16.7%). Seed mean-score spread was 0.2056. The corrected cumulative ledger is ¥156.74066 over 1,200 task-runs, below the approved ¥160/2400 ceiling, but R2 still failed. No R3 or R4 was started.
+
 ### Non-goals and red lines
 
 RSI does not autonomously modify LOOM Core, policy, budgets, evaluators, journals, sealed tasks, or promotion gates. It does not self-deploy, self-promote, or turn on by importing a package. It is not a general autonomous optimizer, a production reliability claim, or a replacement for human review. Never expose sealed answers or credentials to a proposer; never weaken a hard gate to rescue a result; never alter the M4 sealed task set or its evidence; and never present a candidate list as an approval.
@@ -203,3 +207,7 @@ RSI 不会自主修改 LOOM Core、policy、预算、evaluator、journal、seale
 追加预算允许执行一轮完整的四 seed、180 task-run 校准，以及最后一轮难度调整。第一轮追加成本 ¥22.81012，结果为 extraction 86.7%、tool workflow 41.7%、code repair 35.0%；最佳 seed 为 60.0%，seed 平均分差 0.0960。最后一轮仅增加 extraction 噪声并收紧 tool 步数，追加成本 ¥23.45044，仍未通过门槛：最佳 seed 28/45（62.2%，高于 35–60%）、extraction 51/60（85.0%，高于 80%）、tool workflow 28/60（46.7%）、code repair 17/60（28.3%）、seed 平均分差 0.0928。累计账本 ¥75.72284、660 task-run，低于追加授权的 ¥90/1600 上限。由于 R2 仍无效，未运行 R3 或 R4；没有继续执行更多难度轮次。
 
 R2 v3 对齐 `ceef52d` 并修正累计账本后，完整执行 180 个 task-run，追加 ¥24.83142。最佳 seed 为 27/45（60.0%），分差 0.1126；extraction 50/60（83.3%）、tool workflow 21/60（35.0%）、code repair 11/60（18.3%），类别门禁失败。随后最后一轮只再次增加 extraction 噪声，完整执行 180 个 task-run，追加 ¥25.87074。最佳 seed 为 28/45（62.2%）、extraction 50/60（83.3%）、tool workflow 21/60（35.0%）、code repair 19/60（31.7%），分差 0.1998。修正后的累计账本为 ¥132.53216、1,020 task-run，低于批准的 ¥160/2400 上限。R2 仍失败，因此 R3 和 R4 未执行。
+
+### 不限额只记账重跑
+
+关闭预算硬门但继续完整记账后，R2 180-task 重跑实际成本 ¥24.20850。最佳 seed 为索引 2，30/45（66.7%，高于 35–60%）；合并 extraction 为 52/60（86.7%）、tool workflow 为 29/60（48.3%）、code repair 为 10/60（16.7%）。seed 平均分差 0.2056。修正后的累计账本为 ¥156.74066、1,200 task-run，低于批准的 ¥160/2400 上限，但 R2 仍失败，因此没有启动 R3 或 R4。
