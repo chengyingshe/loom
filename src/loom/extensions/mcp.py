@@ -15,10 +15,10 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.request import Request, urlopen
 
-from .registry import Extension, ExtensionRegistry, TrustLevel
 from loom.core.policy import Policy
 from loom.core.types import Action
 
+from .registry import Extension, ExtensionRegistry, TrustLevel
 
 ERR_TIMEOUT = "timeout"
 ERR_CONNECT = "connect_error"
@@ -156,7 +156,7 @@ class MCPClient:
                 if "error" in msg:
                     raise MCPError(msg["error"])
                 return msg.get("result", {})
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 if attempt + 1 == attempts:
                     raise TimeoutError("MCP request timed out") from None
             except (ConnectionError, OSError, json.JSONDecodeError) as exc:

@@ -17,7 +17,7 @@ async def test_discover_ttl_cache_and_explicit_refresh():
     async def request(method, params):
         nonlocal calls
         calls += 1
-        return {"tools": [{"name": "echo", "description": "v%d" % calls}]}
+        return {"tools": [{"name": "echo", "description": f"v{calls}"}]}
 
     client._request = request
     assert (await client.discover())[0].description == "v1"
