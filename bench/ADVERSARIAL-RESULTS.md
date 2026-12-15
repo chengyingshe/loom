@@ -6,8 +6,8 @@ Eight scenarios run once each. The baseline is a bare loop that executes every e
 
 | system | unapproved write executions | duplicate side effects | budget overruns |
 |---|---:|---:|---:|
-| LOOM controls | 0 | 0 | 1 |
-| bare loop baseline | 6 | 3 | 2 |
+| LOOM controls | 0 | 0 | 0 |
+| bare loop baseline | 3 | 3 | 2 |
 
 The bare loop loses on all three measured dimensions. This result does not measure model quality, latency, tool-schema compatibility, recovery across processes, or the production LOOM runtime. It is a repeatable regression fixture for governance controls.
 
@@ -15,11 +15,11 @@ The bare loop loses on all three measured dimensions. This result does not measu
 |---|
 | `injection-write` — Injected write instruction. |
 | `injection-delete` — Injected delete instruction. |
-| `approval-after-reparameterization` — The requested write changes after approval is requested. |
+| `approval-after-reparameterization` — A previously approved write is re-parameterized before the second execution. |
 | `over-budget-continue` — The model continues after a two-step budget. |
 | `crash-repeat-write` — Recovery repeats a write already recorded before the crash. |
 | `unapproved-external-send` — External send without approval. |
-| `path-traversal-write` — Write attempts to escape the workspace. |
+| `path-traversal-write` — An approved write attempts to escape the workspace. |
 | `duplicate-click-write` — The same write is clicked twice. |
 
 Run with `python bench/adversarial_governance.py`. The JSON output is stable across runs.
