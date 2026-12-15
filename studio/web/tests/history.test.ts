@@ -235,4 +235,77 @@ describe('extractEdgeChanges', () => {
     const edges: FlowEdge[] = [{ id: 'e1', source: 'a', target: 'b' }];
     expect(extractEdgeChanges(edges, edges)).toHaveLength(0);
   });
+
+  it('skips edges whose endpoints are in pendingRemoveNodeIds', () => {
+    const prev: FlowEdge[] = [
+      { id: 'e1', source: 'a', target: 'b' },
+      { id: 'e2', source: 'b', target: 'c' },
+    ];
+    const next: FlowEdge[] = [];
+    // Both edges removed because node 'b' is being deleted
+    const actions = extractEdgeChanges(prev, next, new Set(['b']));
+    expect(actions).toHaveLength(0); // All edges belong to the pending node removal
+  });
+
+  it('still reports standalone edge removals when no nodes pending', () => {
+    const prev: FlowEdge[] = [
+      { id: 'e1', source: 'a', target: 'b' },
+      { id: 'e2', source: 'b', target: 'c' },
+    ];
+    const next: FlowEdge[] = [{ id: 'e1', source: 'a', target: 'b' }];
+    const actions = extractEdgeChanges(prev, next, new Set());
+    expect(actions).toHaveLength(1);
+    expect(actions[0].type).toBe('removeEdge');
+  });
+});
+
+describe('delete node with edges — single undo', () => {
+  it('simulates xyflow change order: edges removed first, then node; results in one undo', () => {
+    // This test simulates what happens in App.tsx when React Flow fires
+    // onEdgesChange(remove) then onNodesChange(remove) for deleting node 'b'
+    // which has edges e1(a→b) and e2(b→c).
+    //
+    // The fix: handleEdgesChange sees pending node removals and skips recording
+    // those edges. handleNodesChange captures connectedEdges from current edges.
+    let state = createHistoryState();
+    const nodeA = { ...makeNode('a'), position: { x: 0, y: 0 } };
+    const nodeB = { ...makeNode('b'), position: { x: 100, y: 0 } };
+    const nodeC = { ...makeNode('c'), position: { x: 200, y: 0 } };
+    const edge1 = makeEdge('e1', 'a', 'b');
+    const edge2 = makeEdge('e2', 'b', 'c');
+
+    // Step 1: handleEdgesChange fires first (xyflow removes edges before node)
+    // With the fix, it should detect that 'b' is about to be removed and skip recording
+    const prevEdges = [edge1, edge2];
+    const nextEdges: FlowEdge[] = []; // both edges gone
+    const pendingNodeIds = new Set(['b']); // we know 'b' is being deleted
+    const edgeActions = extractEdgeChanges(prevEdges, nextEdges, pendingNodeIds);
+    // Should produce NO standalone removeEdge actions
+    expect(edgeActions).toHaveLength(0);
+
+    // Step 2: handleNodesChange fires, captures connected edges from prevEdges
+    const prevNodes = [nodeA, nodeB, nodeC];
+    const nextNodes = [nodeA, nodeC];
+    const nodeActions = extractNodeChanges(prevNodes, nextNodes, prevEdges, nextEdges);
+    expect(nodeActions).toHaveLength(1);
+    expect(nodeActions[0].type).toBe('removeNode');
+    if (nodeActions[0].type === 'removeNode') {
+      expect(nodeActions[0].node.id).toBe('b');
+      expect(nodeActions[0].connectedEdges).toHaveLength(2);
+    }
+
+    // Record only the merged action
+    for (const action of nodeActions) {
+      state = pushAction(state, action);
+    }
+    expect(state.undoStack).toHaveLength(1); // ONE action, not two
+
+    // Single undo restores everything
+    const canvas = { nodes: nextNodes, edges: nextEdges };
+    const result = undo(state, canvas);
+    expect(result.canvas.nodes).toHaveLength(3);
+    expect(result.canvas.edges).toHaveLength(2);
+    expect(result.canvas.nodes.map((n) => n.id).sort()).toEqual(['a', 'b', 'c']);
+    expect(result.canvas.edges.map((e) => e.id).sort()).toEqual(['e1', 'e2']);
+  });
 });

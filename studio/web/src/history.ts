@@ -178,12 +178,25 @@ export function extractNodeChanges(
 
 /**
  * Compare previous and next edge arrays to detect removed edges.
+ * @param pendingRemoveNodeIds — node IDs that are being deleted in the same user operation.
+ *   Edges connected to these nodes are skipped here; they will be captured as
+ *   connectedEdges in the removeNode action instead, ensuring a single undo step.
  */
-export function extractEdgeChanges(prevEdges: FlowEdge[], nextEdges: FlowEdge[]): CanvasAction[] {
+export function extractEdgeChanges(
+  prevEdges: FlowEdge[],
+  nextEdges: FlowEdge[],
+  pendingRemoveNodeIds?: Set<string>,
+): CanvasAction[] {
   const actions: CanvasAction[] = [];
   const nextIds = new Set(nextEdges.map((e) => e.id));
   for (const prev of prevEdges) {
     if (!nextIds.has(prev.id)) {
+      // Skip edges whose endpoints are being removed as nodes
+      if (pendingRemoveNodeIds?.size) {
+        if (pendingRemoveNodeIds.has(prev.source) || pendingRemoveNodeIds.has(prev.target)) {
+          continue;
+        }
+      }
       actions.push({ type: 'removeEdge', edge: prev });
     }
   }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState, useReactFlow, ReactFlowProvider,
   applyNodeChanges, applyEdgeChanges,
@@ -135,15 +135,79 @@ function AppInner() {
     setHistory((prev) => pushAction(prev, action));
   }, []);
 
+  // Buffer for edge removals that may be part of a node deletion cascade.
+  // React Flow fires onEdgesChange(remove) BEFORE onNodesChange(remove).
+  // We buffer edge removals and only commit them as standalone removeEdge
+  // if no corresponding node removal follows in the same event loop tick.
+  const pendingEdgeRemovalsRef = useRef<FlowEdge[]>([]);
+  const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flushPendingEdgeRemovals = useCallback(() => {
+    const buffered = pendingEdgeRemovalsRef.current;
+    if (buffered.length > 0) {
+      for (const edge of buffered) {
+        recordAction({ type: 'removeEdge', edge });
+      }
+      pendingEdgeRemovalsRef.current = [];
+    }
+    flushTimerRef.current = null;
+  }, [recordAction]);
+
   // Wrapped onNodesChange: intercepts position/remove changes for history
   const handleNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
-    // Snapshot before applying
     const prevNodes = nodes;
     const prevEdges = edges;
     const nextNodes = applyNodeChanges(changes, prevNodes);
-    // Only record if something structural changed (not just selection/dimensions)
-    const hasPositionOrRemove = changes.some((c) => c.type === 'position' || c.type === 'remove');
-    if (hasPositionOrRemove) {
+    const hasRemove = changes.some((c) => c.type === 'remove');
+    const hasPosition = changes.some((c) => c.type === 'position');
+
+    if (hasRemove) {
+      // Cancel any pending edge-only flush — we'll absorb those edges into removeNode
+      if (flushTimerRef.current !== null) {
+        clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      const bufferedEdges = pendingEdgeRemovalsRef.current;
+      pendingEdgeRemovalsRef.current = [];
+
+      // Build the set of removed node IDs
+      const removedNodeIds = new Set<string>();
+      for (const c of changes) {
+        if (c.type === 'remove') removedNodeIds.add(c.id);
+      }
+
+      // Merge buffered edge removals into the connectedEdges of removeNode actions
+      const actions = extractNodeChanges(prevNodes, nextNodes, prevEdges, edges);
+      for (const action of actions) {
+        if (action.type === 'removeNode') {
+          // Add any buffered edges that connect to this node
+          const extra = bufferedEdges.filter(
+            (e) => e.source === action.node.id || e.target === action.node.id,
+          );
+          // Deduplicate with already-captured connectedEdges
+          const existingIds = new Set(action.connectedEdges.map((e) => e.id));
+          for (const e of extra) {
+            if (!existingIds.has(e.id)) {
+              action.connectedEdges.push(e);
+            }
+          }
+        }
+        recordAction(action);
+      }
+
+      // Any remaining buffered edges not absorbed by a node removal are standalone
+      const absorbedIds = new Set<string>();
+      for (const action of actions) {
+        if (action.type === 'removeNode') {
+          for (const e of action.connectedEdges) absorbedIds.add(e.id);
+        }
+      }
+      for (const e of bufferedEdges) {
+        if (!absorbedIds.has(e.id)) {
+          recordAction({ type: 'removeEdge', edge: e });
+        }
+      }
+    } else if (hasPosition) {
       const actions = extractNodeChanges(prevNodes, nextNodes, prevEdges, edges);
       for (const action of actions) {
         recordAction(action);
@@ -158,13 +222,47 @@ function AppInner() {
     const nextEdges = applyEdgeChanges(changes, prevEdges);
     const hasRemove = changes.some((c) => c.type === 'remove');
     if (hasRemove) {
-      const actions = extractEdgeChanges(prevEdges, nextEdges);
-      for (const action of actions) {
-        recordAction(action);
+      // Buffer removed edges — they may be part of a node deletion cascade
+      const removedEdges = prevEdges.filter((e) => !nextEdges.some((ne) => ne.id === e.id));
+      pendingEdgeRemovalsRef.current = [...pendingEdgeRemovalsRef.current, ...removedEdges];
+      // Schedule a flush: if no node removal follows in this tick, these are standalone
+      if (flushTimerRef.current !== null) {
+        clearTimeout(flushTimerRef.current);
       }
+      flushTimerRef.current = setTimeout(flushPendingEdgeRemovals, 0);
     }
     setEdges(nextEdges);
-  }, [edges, setEdges, recordAction]);
+  }, [edges, setEdges, flushPendingEdgeRemovals]);
+
+  // Resync the properties panel after undo/redo changes the canvas
+  const resyncPanel = useCallback((nextNodes: FlowNode[], nextEdges: FlowEdge[]) => {
+    // If selected node no longer exists, clear selection
+    if (selectedId && !nextNodes.some((n) => n.id === selectedId)) {
+      setSelectedId(null);
+      setFormValues({ _unknown: {} });
+      setConfigText('{}');
+      setConfigError('');
+      return;
+    }
+    // Re-derive form/config for the currently selected node
+    if (selectedId) {
+      const node = nextNodes.find((n) => n.id === selectedId);
+      if (node) {
+        const cfg = (node.data.config ?? {}) as Record<string, unknown>;
+        const nodeType = node.data.type ?? '';
+        setFormValues(configToForm(nodeType, cfg));
+        setConfigText(JSON.stringify(cfg, null, 2));
+        setConfigError('');
+      }
+    }
+    // Sync spec.entry if it references a renamed/removed node
+    setSpec((prev) => {
+      if (prev.entry && !nextNodes.some((n) => n.id === prev.entry)) {
+        return { ...prev, entry: '' };
+      }
+      return prev;
+    });
+  }, [selectedId]);
 
   // Undo handler
   const handleUndo = useCallback(() => {
@@ -173,9 +271,10 @@ function AppInner() {
       if (result.state === prev) return prev;
       setNodes(result.canvas.nodes);
       setEdges(result.canvas.edges);
+      resyncPanel(result.canvas.nodes, result.canvas.edges);
       return result.state;
     });
-  }, [nodes, edges, setNodes, setEdges]);
+  }, [nodes, edges, setNodes, setEdges, resyncPanel]);
 
   // Redo handler
   const handleRedo = useCallback(() => {
@@ -184,9 +283,10 @@ function AppInner() {
       if (result.state === prev) return prev;
       setNodes(result.canvas.nodes);
       setEdges(result.canvas.edges);
+      resyncPanel(result.canvas.nodes, result.canvas.edges);
       return result.state;
     });
-  }, [nodes, edges, setNodes, setEdges]);
+  }, [nodes, edges, setNodes, setEdges, resyncPanel]);
 
   // Keyboard shortcuts for undo/redo
   useEffect(() => {
@@ -322,12 +422,19 @@ function AppInner() {
       edges: edges.map((e) => ({ source: e.source, target: e.target })),
     };
     const positions = computeLayout(input);
+    // Record moveNode for each node that actually changes position
+    for (const n of nodes) {
+      const newPos = positions[n.id];
+      if (newPos && (newPos.x !== n.position.x || newPos.y !== n.position.y)) {
+        recordAction({ type: 'moveNode', nodeId: n.id, from: { ...n.position }, to: { ...newPos } });
+      }
+    }
     setNodes((items) => items.map((n) => ({
       ...n,
       position: positions[n.id] ?? n.position,
     })));
     setTimeout(() => fitView({ padding: 0.2, duration: 200 }), 50);
-  }, [nodes, edges, setNodes, fitView]);
+  }, [nodes, edges, setNodes, fitView, recordAction]);
 
   const templates = useMemo(() => listTemplates(), []);
 

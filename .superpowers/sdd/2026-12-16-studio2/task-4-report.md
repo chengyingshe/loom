@@ -2,14 +2,14 @@
 
 ## Summary
 
-Implemented deterministic topological layout, explicit fit view, MiniMap status colors, and comprehensive undo/redo for the LOOM Studio canvas. All work follows strict TDD with pure-function modules. Undo/redo covers all canvas mutations: add/remove/move nodes, add/remove edges, and node property changes (id/type/config/form).
+Implemented deterministic topological layout, explicit fit view, MiniMap status colors, and comprehensive undo/redo for the LOOM Studio canvas. All work follows strict TDD with pure-function modules. Undo/redo covers all canvas mutations with correct single-step semantics for node+edge deletion, auto-layout undo, and panel state sync after undo/redo.
 
 ## Files Created
 
 - **`studio/web/src/layout.ts`** — Pure-function deterministic topological layout using Kahn's algorithm with cycle-breaking fallback. Produces stable positions across repeated calls; handles disconnected nodes and preserves existing layout positions.
 - **`studio/web/src/history.ts`** — Pure-function undo/redo history reducer supporting addNode, removeNode, addEdge, removeEdge, moveNode, and updateNode actions. Includes `extractNodeChanges()` and `extractEdgeChanges()` pure helpers that diff before/after snapshots to produce only meaningful actions (ignoring selection/dimension noise). New actions clear the redo stack.
 - **`studio/web/tests/layout.test.ts`** — 6 tests covering determinism, distinct positions, cycle handling, disconnected nodes, existing layout preservation, and stability.
-- **`studio/web/tests/history.test.ts`** — 20 tests covering empty state, push/undo/redo for all 6 action types (including updateNode for config/type/id changes with edge rewiring), redo clearing on new actions, no-op on empty stacks, sequential multi-action correctness, extractNodeChanges (position/remove/selection-filtering), and extractEdgeChanges.
+- **`studio/web/tests/history.test.ts`** — 23 tests covering empty state, push/undo/redo for all 6 action types (including updateNode for config/type/id changes with edge rewiring), redo clearing on new actions, no-op on empty stacks, sequential multi-action correctness, extractNodeChanges (position/remove/selection-filtering), extractEdgeChanges (with pendingRemoveNodeIds filtering), and a full integration test simulating xyflow's edge-before-node deletion order verifying single-undo semantics.
 
 ## Files Modified
 
@@ -17,14 +17,16 @@ Implemented deterministic topological layout, explicit fit view, MiniMap status 
   - Wrapped in `ReactFlowProvider` for `useReactFlow()` access
   - Added `miniMapNodeColor()` function mapping run status → color
   - Integrated `history` state with `recordAction`, `handleUndo`, `handleRedo`
-  - Wrapped `onNodesChange` → `handleNodesChange`: snapshots before/after, uses `extractNodeChanges` to record only position/remove actions (ignores selection/dimensions)
-  - Wrapped `onEdgesChange` → `handleEdgesChange`: snapshots before/after, uses `extractEdgeChanges` to record only remove actions
+  - Wrapped `onNodesChange` → `handleNodesChange`: snapshots before/after, uses `extractNodeChanges` to record only position/remove actions (ignores selection/dimensions). Absorbs buffered edge removals into `removeNode.connectedEdges` for single-undo delete semantics.
+  - Wrapped `onEdgesChange` → `handleEdgesChange`: buffers edge removals via ref + microtask flush. If a node removal follows in the same tick, edges are absorbed; otherwise flushed as standalone `removeEdge`. Uses `extractEdgeChanges` with `pendingRemoveNodeIds` filtering.
   - Keyboard shortcuts: Cmd/Ctrl+Z (undo), Shift+Cmd/Ctrl+Z or Ctrl+Y (redo) — skipped when focus is in input/textarea/select
   - `addNode` records `addNode` action in history
   - `onConnect` records `addEdge` action in history
   - `updateNode` (id/type) records `updateNode` action with edge rewiring for renames
   - `applyConfig` records `updateNode` action with before/after config snapshot
   - `updateFormField` records `updateNode` action with before/after config snapshot
+  - `autoLayout` records individual `moveNode` actions for each repositioned node (undoable)
+  - `handleUndo`/`handleRedo` call `resyncPanel` to clear stale selected/form/configText/spec.entry when the selected node is removed or changed
   - Added `autoLayout()` using `computeLayout` + `fitView`
   - Canvas toolbar: Layout, Fit, Undo, Redo buttons
   - `<MiniMap nodeColor={miniMapNodeColor} maskColor="rgba(0,0,0,0.08)" />`
@@ -44,7 +46,7 @@ Implemented deterministic topological layout, explicit fit view, MiniMap status 
  ✓ tests/templates.test.ts (37 tests)
 
  Test Files  7 passed (7)
-      Tests  161 passed (161)
+      Tests  164 passed (164)
 ```
 
 ## Build
