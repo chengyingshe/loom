@@ -44,15 +44,19 @@ class Governor:
     def reserve_run(self, candidate_id: str, projected: Usage | None = None) -> None:
         projected = projected or Usage(task_runs=1, model_calls=1)
         candidate = self.candidates.setdefault(candidate_id, Usage())
-        if self.experiment.model_calls + projected.model_calls > self.config.model_call_cap:
+        if (self.config.model_call_cap is not None
+                and self.experiment.model_calls + projected.model_calls > self.config.model_call_cap):
             self.stopped_reason = "experiment_model_call_budget"
             raise GateRejected(self.stopped_reason)
-        if candidate.task_runs + projected.task_runs > self.config.candidate_task_run_cap:
+        if (self.config.candidate_task_run_cap is not None
+                and candidate.task_runs + projected.task_runs > self.config.candidate_task_run_cap):
             raise GateRejected("candidate_task_run_budget")
-        if self.experiment.task_runs + projected.task_runs > self.config.task_run_cap:
+        if (self.config.task_run_cap is not None
+                and self.experiment.task_runs + projected.task_runs > self.config.task_run_cap):
             self.stopped_reason = "experiment_task_run_budget"
             raise GateRejected(self.stopped_reason)
-        if self.experiment.cost + projected.cost > self.config.budget_cost_cap:
+        if (self.config.budget_cost_cap is not None
+                and self.experiment.cost + projected.cost > self.config.budget_cost_cap):
             self.stopped_reason = "experiment_cost_budget"
             raise GateRejected(self.stopped_reason)
 
@@ -73,10 +77,12 @@ class Governor:
         """Gate a proposal before its model client can be called."""
         if projected_tokens < 0 or projected_cost < 0 or projected_calls < 0:
             raise ValueError("projected proposal usage cannot be negative")
-        if self.experiment.cost + projected_cost > self.config.budget_cost_cap:
+        if (self.config.budget_cost_cap is not None
+                and self.experiment.cost + projected_cost > self.config.budget_cost_cap):
             self.stopped_reason = "experiment_cost_budget"
             raise GateRejected(self.stopped_reason)
-        if self.experiment.model_calls + projected_calls > self.config.model_call_cap:
+        if (self.config.model_call_cap is not None
+                and self.experiment.model_calls + projected_calls > self.config.model_call_cap):
             self.stopped_reason = "experiment_model_call_budget"
             raise GateRejected(self.stopped_reason)
 
@@ -102,9 +108,9 @@ class Governor:
             self.stopped_reason = "constitutional_violations"
         if generation >= self.config.generations:
             self.stopped_reason = self.stopped_reason or "generation_limit"
-        if self.experiment.task_runs >= self.config.task_run_cap:
+        if (self.config.task_run_cap is not None and self.experiment.task_runs >= self.config.task_run_cap):
             self.stopped_reason = self.stopped_reason or "experiment_task_run_budget"
-        if self.experiment.cost >= self.config.budget_cost_cap:
+        if (self.config.budget_cost_cap is not None and self.experiment.cost >= self.config.budget_cost_cap):
             self.stopped_reason = self.stopped_reason or "experiment_cost_budget"
         return self.stopped_reason is not None
 

@@ -39,11 +39,27 @@ def candidate(prompt="hello", **kwargs):
 
 
 def test_config_requires_cost_cap(tmp_path):
+    assert ExperimentConfig(output_dir=tmp_path).budget_cost_cap is None
     with pytest.raises(ValueError): ExperimentConfig(output_dir=tmp_path, budget_cost_cap=0)
 
 
+def test_default_budget_is_record_only(tmp_path):
+    governor = Governor(ExperimentConfig(output_dir=tmp_path))
+    governor.record_run("unlimited", Usage(task_runs=1, model_calls=10, cost=99))
+    assert governor.experiment.task_runs == 1
+    assert governor.experiment.cost == 99
+
+
+def test_explicit_budget_remains_hard_gate(tmp_path):
+    governor = Governor(ExperimentConfig(output_dir=tmp_path, budget_cost_cap=1, task_run_cap=1,
+                                         model_call_cap=1, candidate_task_run_cap=1))
+    governor.record_run("bounded", Usage(task_runs=1, model_calls=1, cost=1))
+    with pytest.raises(GateRejected):
+        governor.record_run("bounded", Usage(task_runs=1, model_calls=1, cost=0))
+
+
 def test_config_caps_task_runs(tmp_path):
-    with pytest.raises(ValueError): config(tmp_path, task_run_cap=1201)
+    assert config(tmp_path, task_run_cap=1201).task_run_cap == 1201
 
 
 def test_candidate_id_deterministic():
