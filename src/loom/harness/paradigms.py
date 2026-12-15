@@ -167,11 +167,8 @@ def react_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT,
     """
     journal = CoreJournal()
     agent = _make_agent(model, tools, budget=budget, max_steps=max_steps,
-                        policy=policy, middleware=(), journal=journal,
+                        policy=policy, middleware=[_ReactJournalMiddleware(journal), *middleware], journal=journal,
                         paradigm="react")
-    agent.loop.middleware = MiddlewareStack([
-        _ReactJournalMiddleware(journal), *[item for item in middleware if item is not None]
-    ])
     return agent
 
 
@@ -384,7 +381,7 @@ def _resumed_steps(approved: Plan) -> dict[str, str]:
     wanted = {step.id: step.status for step in approved.steps}
     for step in approved.steps:
         if step.status in STEP_ACTIVE:
-            approved.update_step(step.id, "pending")
+                step.status = "pending"
     return {step.id: wanted[step.id] for step in approved.steps
             if step.status == "pending" and wanted[step.id] != "pending"}
 
