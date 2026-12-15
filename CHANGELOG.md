@@ -2,6 +2,11 @@
 
 All notable changes to LOOM are documented here.
 
+## Unreleased
+
+- Thicken harness planning, confined workspace memory, deterministic history compaction, and subagent envelopes.
+- `simple_agent` is now a minimal core stack; `deep_agent` retains the full middleware stack.
+
 ## 0.0.6 — 2026-12-15
 
 - Merge the RSI governed self-improvement extension work into main: R1/R2 task suites, calibration runners, cross-process ledger, sandbox suite, and recorded experiment evidence.

@@ -3,6 +3,7 @@ import pytest
 from loom import Budget, ScriptedModel, coding_agent
 from loom.core.loop import DeferredToolRequests
 from loom.sandbox import LocalSandbox, SandboxLimits
+from loom.harness import simple_agent, research_agent
 
 
 @pytest.mark.asyncio
@@ -73,3 +74,18 @@ async def test_coding_command_returns_structured_timeout(tmp_path):
 
     assert result.output == "done"
     assert "'timed_out': True" in agent.loop.messages[-1]["content"]
+
+
+def test_presets_have_intentional_middleware_profiles(tmp_path):
+    simple = simple_agent(model=ScriptedModel(["ok"]))
+    deep = __import__("loom").deep_agent(model=ScriptedModel(["ok"]))
+    coding = coding_agent(model=ScriptedModel(["ok"]), sandbox=LocalSandbox([tmp_path]))
+    assert [item.name for item in simple.loop.middleware.items] == []
+    assert {item.name for item in deep.loop.middleware.items} >= {"planning", "filesystem", "summarization", "subagents"}
+    assert {item.name for item in coding.loop.middleware.items} == {"planning"}
+
+
+def test_research_sources_are_readable_tools():
+    agent = research_agent(model=ScriptedModel(["ok"]), sources=["docs/a", "https://example.test"])
+    names = {tool.name for tool in agent.loop.registry._tools.values()}
+    assert "list_sources" in names and "read_source" in names
