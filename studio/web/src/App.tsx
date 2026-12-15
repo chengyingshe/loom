@@ -10,8 +10,14 @@ import {
 import {
   PALETTE_TYPES, decideApproval, downloadText, exportWorkflow, importBuilderSource,
   journalRows, listApprovals, nodeStatuses, replayRun, startRun,
-  type Approval, type JournalRow,
+  type Approval, type JournalEvent, type JournalRow,
 } from './studio';
+import {
+  createDebugState, stepForward, stepBackward, toggleBreakpoint,
+  cursorEvents, nodeInputsAtCursor, nodeOutputsAtCursor,
+  isPausedAtBreakpoint, resumeFromBreakpoint,
+  type DebugState,
+} from './debug';
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
 import { isCanvasDirty, listTemplates, loadTemplate } from './templates';
@@ -40,6 +46,8 @@ function App() {
   // Snapshots of the last-persisted spec/layout for dirty detection.
   const [lastSavedSpec, setLastSavedSpec] = useState<WorkflowSpec | null>(null);
   const [lastSavedLayout, setLastSavedLayout] = useState<Layout | null>(null);
+  // Debug state for cursor-based journal replay.
+  const [debug, setDebug] = useState<DebugState>(createDebugState([]));
 
   useEffect(() => {
     fetch(`${API}/registry`)
@@ -84,13 +92,16 @@ function App() {
     setRunId('');
   }, [setNodes, setEdges]);
 
-  const applyJournal = useCallback((rows: JournalRow[]) => {
+  const applyJournal = useCallback((rows: JournalRow[], events?: JournalEvent[]) => {
     setJournal(rows);
     const statuses = nodeStatuses(rows);
     setNodes((items) => items.map((node) => ({
       ...node,
       data: { ...node.data, runStatus: statuses[node.id] ?? 'idle' },
     })));
+    if (events && events.length > 0) {
+      setDebug(createDebugState(events));
+    }
   }, [setNodes]);
 
   const onConnect = useCallback((connection: Connection) => {
@@ -267,7 +278,7 @@ function App() {
       if (!id) throw new Error('Save the workflow before running');
       const run = await startRun(id);
       setRunId(run.id);
-      applyJournal(journalRows(run));
+      applyJournal(journalRows(run), run.events);
       setMessage(`Run ${run.status}${run.stop_reason ? `: ${run.stop_reason}` : ''}`);
       await loadApprovals();
     } catch (error) {
@@ -282,7 +293,7 @@ function App() {
     }
     try {
       const run = await replayRun(runId);
-      applyJournal(journalRows(run));
+      applyJournal(journalRows(run), run.events);
       setMessage(`Replayed ${run.events?.length ?? 0} events (${run.status})`);
       await loadApprovals();
     } catch (error) {
@@ -299,6 +310,38 @@ function App() {
       setMessage(error instanceof Error ? error.message : 'Approval failed');
     }
   };
+
+  // Debug stepping handlers
+  const debugStepForward = () => {
+    setDebug((prev) => {
+      const next = stepForward(prev);
+      if (next.cursor !== prev.cursor) {
+        const scoped = cursorEvents(next);
+        applyJournal(journalRows({ events: scoped }));
+      }
+      return next;
+    });
+  };
+  const debugStepBackward = () => {
+    setDebug((prev) => {
+      const next = stepBackward(prev);
+      const scoped = cursorEvents(next);
+      applyJournal(journalRows({ events: scoped }));
+      return next;
+    });
+  };
+  const debugToggleBreakpoint = (nodeId: string) => {
+    setDebug((prev) => toggleBreakpoint(prev, nodeId));
+  };
+  const debugResume = () => {
+    setDebug((prev) => resumeFromBreakpoint(prev));
+  };
+
+  const debugOutputs = nodeOutputsAtCursor(debug);
+  const debugInputs = nodeInputsAtCursor(debug);
+  const debugNodeId = debug.cursor >= 0 && debug.cursor < debug.events.length
+    ? String(debug.events[debug.cursor].activation_id ?? debug.events[debug.cursor].node_id ?? '')
+    : '';
 
   const propertyTypes = selected
     ? Array.from(new Set([...PALETTE_TYPES, selected.data.type]))
@@ -428,12 +471,25 @@ function App() {
               <button type="button" onClick={runWorkflow}>Run saved workflow</button>
               <button type="button" onClick={loadJournal}>Replay</button>
             </div>
+            {debug.events.length > 0 && (
+              <div className="debug-controls" role="toolbar" aria-label="Debug stepping controls">
+                <button type="button" onClick={debugStepBackward} disabled={debug.cursor <= -1} aria-label="Step backward">◀ Step</button>
+                <span className="debug-cursor" aria-live="polite">
+                  {debug.cursor + 1} / {debug.events.length}
+                  {isPausedAtBreakpoint(debug) && <strong className="debug-paused"> ⏸ Breakpoint</strong>}
+                </span>
+                <button type="button" onClick={debugStepForward} disabled={debug.cursor >= debug.events.length - 1} aria-label="Step forward">Step ▶</button>
+                {isPausedAtBreakpoint(debug) && (
+                  <button type="button" className="debug-resume" onClick={debugResume}>▶ Resume</button>
+                )}
+              </div>
+            )}
             <ol className="journal">
               {journal.map((row, index) => (
                 <li key={`${row.nodeId}-${row.seq ?? index}`}>
                   <button
                     type="button"
-                    className={`journal-row status-${row.status}${row.approval ? ' approval' : ''}`}
+                    className={`journal-row status-${row.status}${row.approval ? ' approval' : ''}${debug.breakpoints.has(row.nodeId) ? ' has-breakpoint' : ''}`}
                     aria-current={row.status === 'running' || row.status === 'retry' ? 'step' : undefined}
                     onClick={() => row.nodeId && selectNode(row.nodeId)}
                   >
@@ -441,10 +497,32 @@ function App() {
                     <span>{row.status}</span>
                     <small>{row.message}</small>
                     {row.approval ? <em>Approval paused</em> : null}
+                    {row.nodeId && (
+                      <button
+                        type="button"
+                        className={`breakpoint-toggle${debug.breakpoints.has(row.nodeId) ? ' active' : ''}`}
+                        title={debug.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint'}
+                        aria-pressed={debug.breakpoints.has(row.nodeId)}
+                        onClick={(e) => { e.stopPropagation(); debugToggleBreakpoint(row.nodeId); }}
+                      >●</button>
+                    )}
                   </button>
                 </li>
               ))}
             </ol>
+            {debug.cursor >= 0 && debugNodeId && (
+              <details className="debug-io" open>
+                <summary>Node I/O: <strong>{debugNodeId}</strong></summary>
+                <div className="debug-io-section">
+                  <h4>Inputs</h4>
+                  <pre>{Object.keys(debugInputs).length ? JSON.stringify(debugInputs, null, 2) : '(none)'}</pre>
+                </div>
+                <div className="debug-io-section">
+                  <h4>Outputs</h4>
+                  <pre>{Object.keys(debugOutputs).length ? JSON.stringify(debugOutputs, null, 2) : '(none)'}</pre>
+                </div>
+              </details>
+            )}
             {approvals.length ? (
               <div className="approvals">
                 <h3>Pending approvals</h3>

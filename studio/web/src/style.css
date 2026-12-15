@@ -63,3 +63,23 @@ form button { margin-top: 8px; margin-right: 8px; }
 .config-field label { margin: 0 0 3px; font-size: 12px; }
 .config-field input, .config-field select, .config-field textarea { font-size: 12px; padding: 5px; min-height: auto; }
 .config-field textarea { min-height: 56px; }
+
+/* Debug controls */
+.debug-controls { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 8px; background: #f1f5f9; border-radius: 6px; }
+.debug-controls button { flex: 0 0 auto; font-size: 12px; padding: 4px 10px; }
+.debug-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+.debug-cursor { flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #334155; }
+.debug-paused { color: #d97706; }
+.debug-resume { background: #dcfce7; border-color: #86efac; color: #166534; }
+.debug-resume:hover { background: #bbf7d0; }
+
+.breakpoint-toggle { border: none; background: transparent; color: #cbd5e1; font-size: 14px; padding: 0 4px; cursor: pointer; line-height: 1; }
+.breakpoint-toggle.active { color: #dc2626; }
+.breakpoint-toggle:hover { color: #ef4444; }
+.journal-row.has-breakpoint { border-left: 3px solid #dc2626; }
+
+.debug-io { margin-top: 12px; border: 1px solid #dbe2ea; border-radius: 6px; padding: 8px; }
+.debug-io summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.debug-io-section { margin-top: 8px; }
+.debug-io-section h4 { margin: 4px 0 2px; font-size: 11px; text-transform: uppercase; color: #536274; letter-spacing: 0.04em; }
+.debug-io-section pre { font-size: 11px; background: #f8fafc; padding: 6px; border-radius: 4px; margin: 0; max-height: 120px; overflow: auto; }
