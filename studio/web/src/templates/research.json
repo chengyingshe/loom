@@ -1,0 +1,94 @@
+{
+  "spec_version": 1,
+  "name": "research",
+  "description": "Plan research, collect data in parallel, write a draft, gate quality, get human approval, then publish.",
+  "entry": "plan",
+  "inputs": {
+    "topic": { "type": "string" }
+  },
+  "state": {
+    "plan": { "type": "object" },
+    "findings": { "type": "array", "reducer": "append" },
+    "draft": { "type": "string" },
+    "approved": { "type": "boolean" }
+  },
+  "budget": { "max_tokens": 200000, "max_wall_s": 1800 },
+  "nodes": [
+    {
+      "id": "plan",
+      "type": "llm",
+      "config": {
+        "model": { "name": "scripted" },
+        "prompt": { "user": "Create a research plan for: {{inputs.topic}}" }
+      }
+    },
+    {
+      "id": "collect",
+      "type": "parallel",
+      "config": { "join": "all" }
+    },
+    {
+      "id": "search",
+      "type": "agent",
+      "budget": { "max_steps": 10 },
+      "config": {
+        "preset": "__deterministic__",
+        "task": { "$state": "plan" }
+      }
+    },
+    {
+      "id": "fetch",
+      "type": "skill",
+      "config": { "tool": "fetch" }
+    },
+    {
+      "id": "join",
+      "type": "parallel",
+      "config": { "join": "all" }
+    },
+    {
+      "id": "write",
+      "type": "llm",
+      "writes": ["draft"],
+      "config": {
+        "model": { "name": "scripted" },
+        "prompt": { "user": "Write a report from findings" }
+      }
+    },
+    {
+      "id": "quality",
+      "type": "gate",
+      "config": {
+        "checks": [{ "kind": "expr", "expr": "True" }],
+        "on_fail": "retry",
+        "max_retries": 2
+      }
+    },
+    {
+      "id": "review",
+      "type": "human",
+      "writes": ["approved"],
+      "config": {
+        "prompt": "Review and approve this research report",
+        "show": ["draft"]
+      }
+    },
+    {
+      "id": "publish",
+      "type": "skill",
+      "config": { "tool": "publish", "approval": "always" }
+    }
+  ],
+  "edges": [
+    { "source": "plan", "target": "collect" },
+    { "source": "collect", "target": "search" },
+    { "source": "collect", "target": "fetch" },
+    { "source": "search", "target": "join" },
+    { "source": "fetch", "target": "join" },
+    { "source": "join", "target": "write" },
+    { "source": "write", "target": "quality" },
+    { "source": "quality", "target": "write", "kind": "retry" },
+    { "source": "quality", "target": "review" },
+    { "source": "review", "target": "publish" }
+  ]
+}

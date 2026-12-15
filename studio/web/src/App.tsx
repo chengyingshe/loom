@@ -14,6 +14,7 @@ import {
 } from './studio';
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
+import { listTemplates, loadTemplate } from './templates';
 import './style.css';
 
 const API = '/api';
@@ -164,6 +165,23 @@ function App() {
     setSelectedId(id);
   };
 
+  const templates = useMemo(() => listTemplates(), []);
+
+  const applyTemplate = (id: string) => {
+    const hasUnsavedChanges = nodes.length > 0 && !sid;
+    if (hasUnsavedChanges) {
+      const ok = window.confirm('Loading a template will discard unsaved canvas changes. Continue?');
+      if (!ok) return;
+    }
+    const result = loadTemplate(id, { canDiscard: () => true });
+    if (!result) return;
+    setSpec(result.spec);
+    setLayout(result.layout);
+    refreshFlow(result.spec, result.layout);
+    setSid(null);
+    setMessage(`Loaded template: ${result.spec.name}`);
+  };
+
   const persist = useCallback(async () => {
     const body = { spec: current.spec, layout: current.layout };
     const response = await fetch(sid ? `${API}/specs/${sid}` : `${API}/specs`, {
@@ -288,6 +306,13 @@ function App() {
           <h2>Nodes</h2>
           {registry.map((type) => (
             <button key={type} type="button" onClick={() => addNode(type)}>＋ {type}</button>
+          ))}
+          <hr />
+          <h2>Templates</h2>
+          {templates.map((tpl) => (
+            <button key={tpl.id} type="button" onClick={() => applyTemplate(tpl.id)} title={tpl.description}>
+              📋 {tpl.label}
+            </button>
           ))}
           <hr />
           <h2><label htmlFor="builder-source">Builder import</label></h2>

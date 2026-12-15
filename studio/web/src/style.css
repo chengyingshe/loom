@@ -57,6 +57,8 @@ form button { margin-top: 8px; margin-right: 8px; }
 .approval-item span { font-size: 12px; color: #536274; }
 .approval-item button { margin-right: 6px; }
 
+.palette hr { border: 0; border-top: 1px solid #dbe2ea; margin: 14px 0; }
+
 .config-field { margin-top: 10px; }
 .config-field label { margin: 0 0 3px; font-size: 12px; }
 .config-field input, .config-field select, .config-field textarea { font-size: 12px; padding: 5px; min-height: auto; }
