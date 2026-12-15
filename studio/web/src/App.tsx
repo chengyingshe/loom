@@ -16,8 +16,7 @@ import {
 } from './studio';
 import {
   createDebugState, stepForward, stepBackward, toggleBreakpoint,
-  cursorEvents, nodeInputsAtCursor, nodeOutputsAtCursor,
-  isPausedAtBreakpoint, resumeFromBreakpoint,
+  cursorEvents,
   createSteppedRunState, resetSteppedState, updateSteppedState,
   toggleSteppedBreakpoint, breakpointNodeId,
   type DebugState, type SteppedRunState,
@@ -25,7 +24,7 @@ import {
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
 import { computeLayout, type LayoutInput } from './layout';
-import { createHistoryState, pushAction, undo, redo, extractNodeChanges, extractEdgeChanges, type HistoryState, type CanvasAction } from './history';
+import { createHistoryState, pushAction, undo, redo, extractNodeChanges, type HistoryState, type CanvasAction } from './history';
 import { isCanvasDirty, listTemplates, loadTemplate } from './templates';
 import './style.css';
 
