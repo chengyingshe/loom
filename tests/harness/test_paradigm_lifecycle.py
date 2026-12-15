@@ -1,9 +1,25 @@
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from loom import Budget, ScriptedModel
 from loom.core.model import ModelEvent
 from loom.core.tools import Tool
 from loom.harness import debate_agent, plan_execute_agent, reflexion_agent
+
+
+def test_paradigm_example_runs_and_closes_plan():
+    root = Path(__file__).parents[2]
+    result = subprocess.run(
+        [sys.executable, str(root / "examples" / "10_agent_paradigms.py")],
+        cwd=root, capture_output=True, text=True, check=True,
+    )
+    assert "plan:" in result.stdout
+    assert "completed" in result.stdout
+    assert "reflexion:" in result.stdout
+    assert "debate:" in result.stdout
 
 
 @pytest.mark.asyncio
@@ -58,3 +74,23 @@ async def test_debate_round_limit_and_verdict_are_journaled():
     assert result.output == "decision"
     assert len([e for e in agent.journal.events if e["kind"] == "viewpoint"]) == 2
     assert agent.journal.events[-1]["kind"] == "verdict"
+
+
+@pytest.mark.asyncio
+async def test_debate_later_round_receives_previous_viewpoints():
+    model = ScriptedModel(["pro one", "con one", "pro two", "con two"])
+    agent = debate_agent(model=model, perspectives=("pro", "con"), max_rounds=2)
+    await agent.run("question")
+    assert "pro one" in model.calls[2].messages[-1]["content"]
+    assert "con one" in model.calls[3].messages[-1]["content"]
+
+
+def test_plan_execute_factory_exposes_replanner_and_approval():
+    replanner = lambda task, previous, feedback: [{"id": "s", "title": "retry"}]
+    approve_replan = lambda plan: True
+    agent = plan_execute_agent(
+        model=ScriptedModel(["done"]), planner=lambda task: [{"id": "s", "title": task}],
+        replanner=replanner, approve_replan=approve_replan,
+    )
+    assert agent.replanner is replanner
+    assert agent.approve_replan is approve_replan

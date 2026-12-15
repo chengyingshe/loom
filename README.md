@@ -82,6 +82,13 @@ Use `simple_agent` for short, low-risk tasks; choose a paradigm when its
 additional audit or convergence contract is worth the extra turns and ledger
 usage. See `examples/10_agent_paradigms.py` for a zero-key deterministic run.
 
+The fourth preset is `debate_agent` rather than `tree_search_agent`: debate
+reuses the existing governed loop with clear round and verdict boundaries and
+is straightforward to test deterministically. Tree search would require new
+branch-state isolation, scoring, and backtracking semantics that do not fit
+the current loop state model. This rationale should also be synchronized to
+the external `loom-community/docs` harness documentation.
+
 Examples are executable specifications, written before the framework they exercise:
 
 - `examples/01_hello_agent.py` — minimal core, tool contract, budget termination.

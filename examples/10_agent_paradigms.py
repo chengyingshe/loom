@@ -2,6 +2,8 @@
 import asyncio
 
 from loom import ScriptedModel
+from loom.core.model import ModelEvent
+from loom.core.tools import Tool
 from loom.harness import debate_agent, plan_execute_agent, react_agent, reflexion_agent
 
 
@@ -11,13 +13,29 @@ async def main():
     print("react:", react_result.output, [e["kind"] for e in react.journal.events])
 
     planner = lambda task: [{"id": "answer", "title": f"Answer {task}"}]
+    plan_update = Tool(
+        "update_step", "Update plan step", lambda step_id, status, detail="": {
+            "step_id": step_id, "status": status, "detail": detail,
+        },
+        side_effect="write",
+        schema={"type": "object", "properties": {
+            "step_id": {"type": "string"}, "status": {"type": "string"},
+            "detail": {"type": "string"},
+        }, "required": ["step_id", "status"]},
+    )
     planned = plan_execute_agent(
-        model=ScriptedModel(["plan execution result", "plan execution fallback"]),
+        model=ScriptedModel([
+            ModelEvent(kind="tool_call", tool_name="update_step",
+                       tool_args={"step_id": "answer", "status": "completed"}),
+            "plan execution result",
+        ]),
+        tools=[plan_update],
         planner=planner,
         approve_plan=lambda plan: True,
     )
     planned_result = await planned.run("Explain planning")
-    print("plan:", planned.planning.plan.dump(), planned_result.output)
+    print("plan:", planned.planning.plan.dump(), planned_result.output,
+          planned_result.stop_reason.code if planned_result.stop_reason else "completed")
 
     verdicts = iter([False, True])
     reflexion = reflexion_agent(
@@ -30,8 +48,8 @@ async def main():
           [e["kind"] for e in reflexion.journal.events if e["kind"] in {"reflection", "evaluation"}])
 
     debate = debate_agent(
-        model=ScriptedModel(["pro view", "con view"]),
-        perspectives=("pro", "con"), max_rounds=1,
+        model=ScriptedModel(["pro view", "con view", "pro reply", "con reply"]),
+        perspectives=("pro", "con"), max_rounds=2,
         judge=lambda task, views: " / ".join(views),
     )
     debate_result = await debate.run("Should agents be governed?")

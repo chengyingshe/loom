@@ -436,7 +436,8 @@ def _plan_stopped(result: Any, reason: StopReason | None) -> LoopResult:
 def plan_execute_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT,
                        middleware=(), planner: Planner | None = None,
                        approve_plan: Callable[[Plan], Any] | None = None,
-                       max_replans: int = 1):
+                       max_replans: int = 1, replanner: Replanner | None = None,
+                       approve_replan: Callable[[Plan], Any] | None = None):
     """Build a governed plan-then-execute preset.
 
     ``planner`` is injectable for deterministic plans; when omitted, one
@@ -455,7 +456,8 @@ def plan_execute_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAUL
                         journal=journal, paradigm="plan_execute")
     return PlanExecuteAgent(loop=agent.loop, paradigm=agent.paradigm, max_steps=None,
                             planning=planning, planner=planner, approve_plan=approve_plan,
-                            max_replans=max_replans)
+                            max_replans=max_replans, replanner=replanner,
+                            approve_replan=approve_replan)
 
 @dataclass
 class ReflexionAgent(ParadigmAgent):
@@ -543,7 +545,8 @@ class DebateAgent(ParadigmAgent):
         for round_number in range(self.max_rounds):
             self.journal.append("round", number=round_number)
             for perspective in self.perspectives:
-                result = await self._loop_run(f"Debate as {perspective}: {prompt}")
+                context = "\nPrevious viewpoints:\n" + "\n".join(views) if views else ""
+                result = await self._loop_run(f"Debate as {perspective}: {prompt}{context}")
                 if isinstance(result, _PAUSE_RESULTS):
                     self.journal.append("debate_paused", round=round_number, perspective=perspective)
                     _attach_trace(result, self.journal)
