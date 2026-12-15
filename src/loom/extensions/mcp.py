@@ -165,6 +165,9 @@ class MCPClient:
                 if not self.is_http and self.command:
                     self._proc = await asyncio.create_subprocess_exec(*self.command, stdin=asyncio.subprocess.PIPE,
                                                                        stdout=asyncio.subprocess.PIPE)
+                    await self._request("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
+                                                        "clientInfo": {"name": "loom", "version": "0.0.1"}})
+                    await self._request("notifications/initialized", {})
 
         raise MCPError("MCP request failed")
 
