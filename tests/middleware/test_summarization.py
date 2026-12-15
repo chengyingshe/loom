@@ -1,0 +1,44 @@
+import pytest
+
+from loom.core.loop import CoreJournal
+from loom.core.model import ModelRequest
+from loom.middleware import OffloadedHistory, SummarizationMiddleware
+
+
+@pytest.mark.asyncio
+async def test_char_threshold_keeps_protected_and_tail_and_inserts_summary():
+    journal = CoreJournal()
+    middleware = SummarizationMiddleware(max_messages=100, max_chars=40, tail_messages=2, journal=journal)
+    request = ModelRequest([
+        {"role": "system", "content": "[loom:memory] keep memory"},
+        {"role": "user", "content": "middle one"},
+        {"role": "assistant", "content": "middle two"},
+        {"role": "user", "content": "tail one"},
+        {"role": "assistant", "content": "tail two"},
+    ])
+    async def proceed(req): return req
+    await middleware.on_model_call(type("C", (), {"metadata": {}})(), request, proceed)
+    contents = [m["content"] for m in request.messages]
+    assert contents[0] == "[loom:memory] keep memory"
+    assert any("deterministic-offline" in content for content in contents)
+    assert contents[-2:] == ["tail one", "tail two"]
+    assert any(event["kind"] == "history_compacted" for event in journal.events)
+
+
+@pytest.mark.asyncio
+async def test_summarizer_failure_keeps_original_messages():
+    def broken(_): raise RuntimeError("offline failure")
+    journal = CoreJournal()
+    middleware = SummarizationMiddleware(max_chars=5, tail_messages=0, summarizer=broken, journal=journal)
+    original = [{"role": "user", "content": "one"}, {"role": "user", "content": "two"}]
+    request = ModelRequest(list(original))
+    async def proceed(req): return req
+    await middleware.on_model_call(type("C", (), {"metadata": {}})(), request, proceed)
+    assert request.messages == original
+    assert any(event["kind"] == "summarization_failed" for event in journal.events)
+
+
+def test_offloaded_history_round_trip():
+    store = OffloadedHistory()
+    key = store.put([{"role": "user", "content": "preserve"}])
+    assert store.get(key) == [{"role": "user", "content": "preserve"}]

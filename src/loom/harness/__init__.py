@@ -4,7 +4,7 @@ from typing import Any
 
 from loom.core.agent import Agent
 from loom.core.budget import Budget, UsageLedger
-from loom.core.loop import AgentLoop
+from loom.core.loop import AgentLoop, CoreJournal
 from loom.core.policy import Policy, PolicyMode
 from loom.core.registry import ToolRegistry
 from loom.core.tools import Tool
@@ -19,27 +19,48 @@ from loom.middleware import (
 from loom.sandbox import LocalSandbox
 
 
-def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=()):
+def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=(), profile="deep"):
     selected = policy if isinstance(policy, Policy) else Policy(policy)
-    stack = MiddlewareStack([item for item in [PlanningMiddleware(), FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(), UsageMiddleware(), SubagentsMiddleware(subagents) if subagents else None, *middleware] if item is not None])
+    journal = CoreJournal()
+    ledger = UsageLedger(budget or Budget())
+    defaults = [] if profile == "simple" else [PlanningMiddleware(journal=journal)]
+    if profile == "deep":
+        defaults.extend([FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(journal=journal), UsageMiddleware(), SubagentsMiddleware(subagents, parent_ledger=ledger)])
+    stack = MiddlewareStack([item for item in [*defaults, *middleware] if item is not None])
     selected_tools = list(tools)
     for item in stack.items:
         selected_tools.extend(getattr(item, "tools", ()))
-    return Agent(AgentLoop(model, ToolRegistry(selected_tools), policy=selected, ledger=UsageLedger(budget or Budget()), middleware=stack))
+    return Agent(AgentLoop(model, ToolRegistry(selected_tools), policy=selected, ledger=ledger, middleware=stack, journal=journal))
 
 def simple_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=()):
-    return _build(model, tools, budget, policy, middleware)
+    return _build(model, tools, budget, policy, middleware, profile="simple")
 
 def deep_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT, workspace=None, subagents=(), middleware=()):
     return _build(model, tools, budget, policy, middleware, workspace=workspace, subagents=subagents)
 
-def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMode.DEFAULT, middleware=()):
-    return _build(model, tools, budget, policy, middleware)
+def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), max_source_bytes=64_000):
+    source_list = list(sources)
+    def list_sources() -> list[str]:
+        return list(source_list)
+    def read_source(source: str) -> dict[str, str]:
+        if source not in source_list:
+            raise ValueError(f"source not registered: {source}")
+        path = Path(source)
+        if path.is_file():
+            if path.stat().st_size > max_source_bytes:
+                return {"source": source, "content": "source exceeds configured size limit; unavailable"}
+            return {"source": source, "content": path.read_text()}
+        return {"source": source, "content": "registered source has no local file; content unavailable"}
+    source_tools = [
+        Tool("list_sources", "List registered research sources.", list_sources, schema={"type": "object", "properties": {}, "required": []}),
+        Tool("read_source", "Read a registered research source.", read_source, schema={"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]}),
+    ]
+    return _build(model, [*source_tools, *tools], budget, policy, middleware)
 
-def coding_agent(*, model, tools=(), sandbox=None, budget=None, policy=PolicyMode.DEFAULT, middleware=()):
+def coding_agent(*, model, tools=(), sandbox=None, workspace=None, budget=None, policy=PolicyMode.DEFAULT, middleware=()):
     """Build an agent with approval-gated sandbox command and file tools."""
     if sandbox is None:
-        sandbox = LocalSandbox()
+        sandbox = LocalSandbox([workspace] if workspace is not None else [])
 
     async def run_command(command: list[str], cwd: str | None = None) -> dict[str, Any]:
         try:
@@ -69,6 +90,6 @@ def coding_agent(*, model, tools=(), sandbox=None, budget=None, policy=PolicyMod
                      schema={"type": "object", "properties": {
                          "path": {"type": "string"}, "content": {"type": "string"}},
                          "required": ["path", "content"]})
-    return _build(model, [command_tool, file_tool, *tools], budget, policy, middleware)
+    return _build(model, [command_tool, file_tool, *tools], budget, policy, middleware, profile="coding")
 
 __all__ = ["coding_agent", "deep_agent", "research_agent", "simple_agent"]

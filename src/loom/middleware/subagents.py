@@ -17,16 +17,17 @@ class SubagentsMiddleware(Middleware):
     """
     name = "subagents"
 
-    def __init__(self, agents=(), *, read_only: bool = True, budget=None):
+    def __init__(self, agents=(), *, read_only: bool = True, budget=None, parent_ledger=None):
         self.agents = tuple(agents)
         self.read_only = read_only
         self.budget = budget
+        self.parent_ledger = parent_ledger
         self.tools: list[Tool] = [
-            agent.as_tool(budget=budget, read_only=read_only) for agent in self.agents
+            agent.as_tool(budget=budget, read_only=read_only, parent_ledger=parent_ledger) for agent in self.agents
         ]
 
     def tool_for(self, agent, **kwargs: Any) -> Tool:
-        return agent.as_tool(budget=self.budget, read_only=self.read_only, **kwargs)
+        return agent.as_tool(budget=self.budget, read_only=self.read_only, parent_ledger=self.parent_ledger, **kwargs)
 
 
 __all__ = ["SubagentsMiddleware"]

@@ -2,6 +2,16 @@
 
 All notable changes to LOOM are documented here.
 
+## Unreleased
+
+- Thicken harness planning, confined workspace memory, deterministic history compaction, and subagent envelopes.
+- `simple_agent` is now a minimal core stack; `deep_agent` retains the full middleware stack.
+- `Agent.as_tool` now accepts optional parent-ledger delegation: child steps/tokens/cost are capped from parent remaining budget and reconciled once; write-capable child delegates require approval and return structured denial envelopes; child middleware is isolated. These are additive compatibility hooks.
+- `research_agent.read_source` reads existing local files; non-file registrations return an explicit unavailable-content response rather than pretending the source identifier is content.
+- `Agent.as_tool.allowlist` narrows child-visible tools without widening permissions; `max_depth/depth` reject recursive delegation beyond the configured bound; the envelope fields provide stable success, stopped, denied, and error shapes; each child gets a fresh middleware/context stack; the delegate schema requires `task`; and `parent_ledger` caps and reconciles child steps/tokens/cost. These additions preserve old calls when omitted, while enabling explicit parent budgeting and approval boundaries.
+- `coding_agent(workspace=...)` now constrains the default local sandbox to that workspace; callers using a custom sandbox retain full control.
+- Child delegation now resumes sequential approval pauses until a terminal result (bounded), reconciles child usage on every terminal path, and `UsageLedger.reconcile_child` validates steps/tokens/cost/wall-time projections atomically before mutating the parent ledger, reporting the actual exceeded dimension.
+
 ## 0.0.6 — 2026-12-15
 
 - Merge the RSI governed self-improvement extension work into main: R1/R2 task suites, calibration runners, cross-process ledger, sandbox suite, and recorded experiment evidence.
