@@ -22,14 +22,15 @@ from loom.sandbox import LocalSandbox
 def _build(model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=(), *, workspace=None, subagents=(), profile="deep"):
     selected = policy if isinstance(policy, Policy) else Policy(policy)
     journal = CoreJournal()
+    ledger = UsageLedger(budget or Budget())
     defaults = [] if profile == "simple" else [PlanningMiddleware(journal=journal)]
     if profile == "deep":
-        defaults.extend([FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(journal=journal), UsageMiddleware(), SubagentsMiddleware(subagents)])
+        defaults.extend([FilesystemMiddleware(workspace) if workspace is not None else FilesystemMiddleware(), SummarizationMiddleware(journal=journal), UsageMiddleware(), SubagentsMiddleware(subagents, parent_ledger=ledger)])
     stack = MiddlewareStack([item for item in [*defaults, *middleware] if item is not None])
     selected_tools = list(tools)
     for item in stack.items:
         selected_tools.extend(getattr(item, "tools", ()))
-    return Agent(AgentLoop(model, ToolRegistry(selected_tools), policy=selected, ledger=UsageLedger(budget or Budget()), middleware=stack, journal=journal))
+    return Agent(AgentLoop(model, ToolRegistry(selected_tools), policy=selected, ledger=ledger, middleware=stack, journal=journal))
 
 def simple_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT, middleware=()):
     return _build(model, tools, budget, policy, middleware, profile="simple")
@@ -44,7 +45,10 @@ def research_agent(*, model, tools=(), sources=(), budget=None, policy=PolicyMod
     def read_source(source: str) -> dict[str, str]:
         if source not in source_list:
             raise ValueError(f"source not registered: {source}")
-        return {"source": source, "content": source}
+        path = Path(source)
+        if path.is_file():
+            return {"source": source, "content": path.read_text()}
+        return {"source": source, "content": "registered source has no local file; content unavailable"}
     source_tools = [
         Tool("list_sources", "List registered research sources.", list_sources, schema={"type": "object", "properties": {}, "required": []}),
         Tool("read_source", "Read a registered research source.", read_source, schema={"type": "object", "properties": {"source": {"type": "string"}}, "required": ["source"]}),

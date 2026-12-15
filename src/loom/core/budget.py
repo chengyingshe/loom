@@ -59,6 +59,26 @@ class UsageLedger:
         if reason:
             from .errors import BudgetExceeded
             raise BudgetExceeded(reason)
+
+    def reconcile_child(self, child: "UsageLedger") -> None:
+        """Charge completed child usage to this ledger exactly once."""
+        projected_steps = self.steps + child.steps
+        projected_input = self.usage.input_tokens + child.usage.input_tokens
+        projected_output = self.usage.output_tokens + child.usage.output_tokens
+        if self.budget.steps is not None and projected_steps > self.budget.steps:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(StopReason(code="steps_exceeded", message="child step budget exceeded"))
+        if self.budget.tokens is not None and projected_input + projected_output > self.budget.tokens:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(StopReason(code="tokens_exceeded", message="child token budget exceeded"))
+        self.steps = projected_steps
+        self.usage.input_tokens = projected_input
+        self.usage.output_tokens = projected_output
+        self.usage.cost += child.usage.cost
+        reason = self.reason()
+        if reason:
+            from .errors import BudgetExceeded
+            raise BudgetExceeded(reason)
     def reason(self, tool_name: str | None = None) -> StopReason | None:
         b = self.budget
         if b.steps is not None and self.steps > b.steps: return StopReason(code="steps_exceeded", message="step budget exceeded")

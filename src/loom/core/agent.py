@@ -21,7 +21,7 @@ class Agent:
     def as_tool(self, *, name: str | None = None, description: str | None = None,
                 budget: Budget | None = None, tools: list[Tool] | None = None,
                 read_only: bool = True, allowlist: set[str] | None = None,
-                max_depth: int = 3, depth: int = 0) -> Tool:
+                max_depth: int = 3, depth: int = 0, parent_ledger: UsageLedger | None = None) -> Tool:
         """Expose this agent as a constrained, structured-result tool.
 
         Each invocation creates a fresh loop, context, message history, and
@@ -42,10 +42,17 @@ class Agent:
                         "stop_reason": {"code": "recursion_depth_exceeded"},
                         "artifacts": {}, "journal_digest": "", "error": "recursion depth exceeded"}
             from .policy import Policy
+            effective_budget = Budget(
+                steps=min_non_none(child_budget.steps, remaining(parent.loop.ledger.budget.steps, parent.loop.ledger.steps)),
+                tokens=min_non_none(child_budget.tokens, remaining(parent.loop.ledger.budget.tokens, parent.loop.ledger.usage.input_tokens + parent.loop.ledger.usage.output_tokens)),
+                cost=min_non_none(child_budget.cost, remaining(parent.loop.ledger.budget.cost, parent.loop.ledger.usage.cost)),
+                wall_s=child_budget.wall_s, per_tool=child_budget.per_tool,
+                per_tool_wall_s=child_budget.per_tool_wall_s,
+            )
             child = Agent(AgentLoop(
                 parent.loop.model, ToolRegistry(child_tools),
                 policy=Policy(parent.loop.policy.mode),
-                ledger=UsageLedger(child_budget),
+                 ledger=UsageLedger(effective_budget),
                  middleware=parent.loop.middleware.__class__(),
             ))
             try:
@@ -53,6 +60,19 @@ class Agent:
             except Exception as exc:
                 return {"status": "error", "output": "", "usage": None,
                         "stop_reason": None, "artifacts": {}, "journal_digest": child.loop.journal.digest(), "error": str(exc)}
+            if hasattr(result, "pause_token"):
+                return {"status": "denied", "output": "", "usage": None,
+                        "stop_reason": {"code": "approval_required"},
+                        "artifacts": dict(child.loop.context.artifacts),
+                        "journal_digest": child.loop.journal.digest(),
+                        "error": {"code": "approval_required", "message": "child tool requires parent approval"}}
+            if parent_ledger is not None:
+                try:
+                    parent_ledger.reconcile_child(child.loop.ledger)
+                except Exception as exc:
+                    return {"status": "stopped", "output": "", "usage": child.loop.ledger.usage.model_dump(),
+                            "stop_reason": {"code": "tokens_exceeded", "message": str(exc)},
+                            "artifacts": dict(child.loop.context.artifacts), "journal_digest": child.loop.journal.digest(), "error": str(exc)}
             return {
                 "status": "success" if result.stop_reason is None else "stopped",
                 "output": result.output,
@@ -65,8 +85,20 @@ class Agent:
 
         return Tool(name=name or f"{type(self).__name__.lower()}_delegate",
                     description=description or "Delegate a task to a constrained sub-agent.",
-                     function=delegate, side_effect="read",
+                     function=delegate, side_effect="read", requires_approval=not read_only,
                      schema={"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]})
+
+
+def remaining(limit: float | None, used: float) -> int | float | None:
+    return None if limit is None else max(0, limit - used)
+
+
+def min_non_none(left, right):
+    if left is None:
+        return right
+    if right is None:
+        return left
+    return min(left, right)
 
 def simple_agent(*, model: Model, tools: list[Tool] = (), budget: Budget | None = None, policy: Policy | PolicyMode = PolicyMode.DEFAULT, output_validator=None, journal: CoreJournal | None = None, prepare=None) -> Agent:
     selected = policy if isinstance(policy, Policy) else Policy(policy)

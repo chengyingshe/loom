@@ -6,6 +6,8 @@ All notable changes to LOOM are documented here.
 
 - Thicken harness planning, confined workspace memory, deterministic history compaction, and subagent envelopes.
 - `simple_agent` is now a minimal core stack; `deep_agent` retains the full middleware stack.
+- `Agent.as_tool` now accepts optional parent-ledger delegation: child steps/tokens/cost are capped from parent remaining budget and reconciled once; write-capable child delegates require approval and return structured denial envelopes; child middleware is isolated. These are additive compatibility hooks.
+- `research_agent.read_source` reads existing local files; non-file registrations return an explicit unavailable-content response rather than pretending the source identifier is content.
 
 ## 0.0.6 — 2026-12-15
 
