@@ -14,10 +14,9 @@ def extension_to_tool(extension: Extension | Skill, *, loader: SkillLoader | Non
     if isinstance(extension, Skill):
         async def invoke(**kwargs: Any) -> dict[str, Any]:
             current = extension
-            if loader is not None:
-                current = loader.load(extension.source, pinned=extension)
-                if current.pin_changed:
-                    raise PermissionError("skill pin changed; approval required")
+            current = (loader or SkillLoader()).load(extension.source, pinned=extension)
+            if current.pin_changed:
+                raise PermissionError("skill pin changed; approval required")
             if extension.script:
                 result = await (loader or SkillLoader()).run_script(
                     current, kwargs.get("args", ()), approved=True
