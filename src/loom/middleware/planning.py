@@ -37,7 +37,7 @@ class Plan:
 class PlanningMiddleware:
     name = "planning"
 
-    def __init__(self, todos=(), *, journal: "CoreJournal | None" = None):
+    def __init__(self, todos=(), *, journal: CoreJournal | None = None):
         if journal is None:
             from loom.core.loop import CoreJournal
             journal = CoreJournal()

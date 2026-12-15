@@ -42,7 +42,7 @@ async def test_memory_is_injected_and_writes_are_approval_gated_and_persistent(t
     pending = await agent.run("save memory")
     assert isinstance(pending, DeferredToolRequests)
     first = [dict(item) for item in model.calls[0].messages]
-    assert not (root / ".loom" / "memory.md").read_text() == "new memory"
+    assert (root / ".loom" / "memory.md").read_text() != "new memory"
     result = await pending.resume(pending.pause_token, approve=True)
     assert result.output == "done"
     assert (root / ".loom" / "memory.md").read_text() == "new memory"

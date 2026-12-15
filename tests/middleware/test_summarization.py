@@ -1,7 +1,7 @@
 import pytest
 
-from loom.core.model import ModelRequest
 from loom.core.loop import CoreJournal
+from loom.core.model import ModelRequest
 from loom.middleware import OffloadedHistory, SummarizationMiddleware
 
 
