@@ -47,7 +47,7 @@
 4. 实现前端 API 函数 + SteppedRunState → 12 个 vitest PASS
 
 ### 全量测试结果
-- **Vitest**: 5 suites, **133 tests all passed**（原 121 + 新 12）
+- **Vitest**: 5 suites, **134 tests all passed**（原 121 + 新 13）
 - **Backend pytest**: **28/28 passed**（原 22 + 新 6）
 - **TypeScript build**: `tsc -b` clean
 - **Vite build**: production bundle OK (363 KB JS, 21 KB CSS)
@@ -55,6 +55,15 @@
 ## 设计决策
 
 1. **最小后端改动**：仅在 `Runner.run()` 签名加两个可选参数，while 循环内加两处检查（breakpoint before execute, step limit after complete），不影响任何现有调用方
-2. **共享 checkpoint store**：server 使用 app-scoped `MemoryCheckpointStore`，跨 step/resume API 调用保持运行状态
+2. **共享 checkpoint store**：server 使用 app-scoped `MemoryCheckpointStore`，跨 step/resume API 调用保持运行状态。**限制：仅 app 实例生命周期有效（local/dev tool），重启后丢失；生产环境需持久化 store**
 3. **双模式前端**：cursor replay 保留用于历史 journal 查看（纯本地）；step/breakpoint 走真实 API 返回 Runner 暂停事件
 4. **不重跑已完成节点**：checkpoint 机制天然保证 done set 持久化，resume 只执行未完成的节点
+5. **断点在下一次 stepped run 生效**：不支持运行中动态注入 breakpoint；UI tooltip 明确标注 "applied on next stepped run"
+
+## 清理记录
+
+- 删除 runner step-limit 重复 checkpoint save（done.add 后的 cp.save 已足够）
+- Full run 时重置 stepped debug state，避免 cursor 控件被 runId 隐藏
+- Server comment 明确 MemoryCheckpointStore 仅 app 生命周期
+- UI breakpoint toggle tooltip 标注 "applied on next stepped run"
+- 新增 vitest 文档化 breakpoint next-run 语义

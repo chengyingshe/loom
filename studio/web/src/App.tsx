@@ -281,6 +281,8 @@ function App() {
     try {
       const id = sid ?? await persist();
       if (!id) throw new Error('Save the workflow before running');
+      // Full run resets stepped debug state so cursor controls are not hidden.
+      setStepped(createSteppedRunState());
       const run = await startRun(id);
       setRunId(run.id);
       applyJournal(journalRows(run), run.events);
@@ -553,7 +555,7 @@ function App() {
                       <button
                         type="button"
                         className={`breakpoint-toggle${stepped.breakpoints.has(row.nodeId) ? ' active' : ''}`}
-                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint'}
+                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint (applied on next stepped run)'}
                         aria-pressed={stepped.breakpoints.has(row.nodeId)}
                         onClick={(e) => { e.stopPropagation(); handleToggleBreakpoint(row.nodeId); }}
                       >●</button>

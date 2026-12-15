@@ -139,9 +139,9 @@ class Runner:
                     activations_this_run += 1
                 done.add(node.id)
                 cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
-                # Step limit check: pause AFTER executing stop_after activations
+                # Step limit check: pause AFTER executing stop_after activations.
+                # Checkpoint was already saved on the line above (done.add + cp.save).
                 if stop_after is not None and activations_this_run >= stop_after and len(done) < len(nodes):
-                    cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                     return self._result("stepped", state, run_id, journal, f"step_limit:{activations_this_run}", outcomes)
         except BudgetExceeded as exc:
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)

@@ -64,7 +64,8 @@ def create_app(db_path: str = "studio.db") -> FastAPI:
     app = FastAPI(title="LOOM Studio")
     lock = threading.Lock()
     # Shared in-memory checkpoint store for stepped/breakpoint runs.
-    # Persists across API calls within the same app instance.
+    # Lifetime: app-instance only (local/dev tool). State is lost on
+    # server restart; a persistent store would be needed for production.
     _checkpoint_store = MemoryCheckpointStore()
     db = sqlite3.connect(db_path, check_same_thread=False)
     db.row_factory = sqlite3.Row

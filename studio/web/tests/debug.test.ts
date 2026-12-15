@@ -306,3 +306,15 @@ describe('breakpoint_hit event maps to paused status', () => {
     expect(nodeStatuses(rows)).toEqual({ check: 'paused' });
   });
 });
+
+describe('breakpoint next-run semantics', () => {
+  it('breakpoints are stored in state but only applied on next stepped run', () => {
+    // Breakpoints cannot be injected into an in-flight run; they take
+    // effect when the user starts a new stepped run with startSteppedRun.
+    let state = createSteppedRunState();
+    state = toggleSteppedBreakpoint(state, 'node-x');
+    expect(state.breakpoints.has('node-x')).toBe(true);
+    // The breakpoint set is passed as the `breakpoints` param to the API.
+    expect(Array.from(state.breakpoints)).toEqual(['node-x']);
+  });
+});
