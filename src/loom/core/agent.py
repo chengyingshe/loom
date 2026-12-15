@@ -20,7 +20,8 @@ class Agent:
 
     def as_tool(self, *, name: str | None = None, description: str | None = None,
                 budget: Budget | None = None, tools: list[Tool] | None = None,
-                read_only: bool = True) -> Tool:
+                read_only: bool = True, allowlist: set[str] | None = None,
+                max_depth: int = 3, depth: int = 0) -> Tool:
         """Expose this agent as a constrained, structured-result tool.
 
         Each invocation creates a fresh loop, context, message history, and
@@ -30,27 +31,42 @@ class Agent:
         child_tools = list(tools if tools is not None else self.loop.registry._tools.values())
         if read_only:
             child_tools = [item for item in child_tools if item.side_effect == "read"]
+        if allowlist is not None:
+            child_tools = [item for item in child_tools if item.name in allowlist]
         child_budget = budget or Budget(steps=20)
         parent = self
 
         async def delegate(task: str) -> dict[str, Any]:
+            if depth >= max_depth:
+                return {"status": "error", "output": "", "usage": None,
+                        "stop_reason": {"code": "recursion_depth_exceeded"},
+                        "artifacts": {}, "journal_digest": "", "error": "recursion depth exceeded"}
             from .policy import Policy
             child = Agent(AgentLoop(
                 parent.loop.model, ToolRegistry(child_tools),
                 policy=Policy(parent.loop.policy.mode),
                 ledger=UsageLedger(child_budget),
-                middleware=parent.loop.middleware,
+                 middleware=parent.loop.middleware.__class__(),
             ))
-            result = await child.run(task)
+            try:
+                result = await child.run(task)
+            except Exception as exc:
+                return {"status": "error", "output": "", "usage": None,
+                        "stop_reason": None, "artifacts": {}, "journal_digest": child.loop.journal.digest(), "error": str(exc)}
             return {
+                "status": "success" if result.stop_reason is None else "stopped",
                 "output": result.output,
                 "usage": result.usage.model_dump() if result.usage else None,
                 "stop_reason": result.stop_reason.model_dump() if result.stop_reason else None,
+                "artifacts": dict(child.loop.context.artifacts),
+                "journal_digest": child.loop.journal.digest(),
+                "error": None,
             }
 
         return Tool(name=name or f"{type(self).__name__.lower()}_delegate",
                     description=description or "Delegate a task to a constrained sub-agent.",
-                    function=delegate, side_effect="read")
+                     function=delegate, side_effect="read",
+                     schema={"type": "object", "properties": {"task": {"type": "string"}}, "required": ["task"]})
 
 def simple_agent(*, model: Model, tools: list[Tool] = (), budget: Budget | None = None, policy: Policy | PolicyMode = PolicyMode.DEFAULT, output_validator=None, journal: CoreJournal | None = None, prepare=None) -> Agent:
     selected = policy if isinstance(policy, Policy) else Policy(policy)
