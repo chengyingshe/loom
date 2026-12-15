@@ -70,4 +70,6 @@ class BudgetLedger:
         obj = cls(); obj.limits, obj.used, obj.reserved = data["limits"], data["used"], data["reserved"]; return obj
 
 class BudgetExceeded(RuntimeError):
-    def __init__(self, resource: str): super().__init__(f"budget exceeded: {resource}")
+    def __init__(self, resource: str):
+        self.resource = resource
+        super().__init__(f"budget exceeded: {resource}")

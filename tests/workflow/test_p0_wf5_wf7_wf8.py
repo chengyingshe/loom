@@ -70,3 +70,22 @@ def test_release_returns_reserved_budget_after_crash():
     ledger.release({"steps": 1}, "crashed")
     assert ledger.snapshot()["reserved"] == {}
     ledger.reserve({"steps": 2}, "retry")
+
+
+@pytest.mark.asyncio
+async def test_budget_events_and_override_resume():
+    from loom.workflow import NodeBase, Runner, WorkflowSpec
+    nodes = [NodeBase(id="a", type="agent", config={"result": {"writes": {"a": 1}}}),
+             NodeBase(id="b", type="agent", config={"result": {"writes": {"b": 1}}})]
+    from loom.workflow import EdgeSpec
+    store = __import__("loom.workflow", fromlist=["MemoryCheckpointStore"]).MemoryCheckpointStore()
+    result = await Runner(WorkflowSpec(name="budget_events", entry="a", nodes=nodes,
+                                        edges=[EdgeSpec(source="a", target="b")],
+                                        budget=BudgetSpec(max_steps=1)), store).run(run_id="budget")
+    assert result.status == "stopped"
+    assert any(event["kind"] == "budget_exceeded" for event in result.events)
+    resumed = await Runner(WorkflowSpec(name="budget_events", entry="a", nodes=nodes,
+                                         edges=[EdgeSpec(source="a", target="b")],
+                                         budget=BudgetSpec(max_steps=1)), store).run(
+                                             run_id="budget", budget_override=BudgetSpec(max_steps=2))
+    assert resumed.status == "completed"
