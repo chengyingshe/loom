@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ReactFlow, Background, Controls, MiniMap, addEdge, useEdgesState, useNodesState, useReactFlow, ReactFlowProvider,
-  type Connection, type NodeProps, type NodeTypes,
+  applyNodeChanges, applyEdgeChanges,
+  type Connection, type NodeProps, type NodeTypes, type NodeChange, type EdgeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
@@ -24,7 +25,7 @@ import {
 import { WorkflowNode } from './WorkflowNode';
 import { NODE_FIELDS, applyFieldInput, configToForm, formToConfig, parseConfigEdit, syncFormForTypeChange, type FormValues } from './nodeConfig';
 import { computeLayout, type LayoutInput } from './layout';
-import { createHistoryState, pushAction, undo, redo, type HistoryState, type CanvasAction } from './history';
+import { createHistoryState, pushAction, undo, redo, extractNodeChanges, extractEdgeChanges, type HistoryState, type CanvasAction } from './history';
 import { isCanvasDirty, listTemplates, loadTemplate } from './templates';
 import './style.css';
 
@@ -134,6 +135,37 @@ function AppInner() {
     setHistory((prev) => pushAction(prev, action));
   }, []);
 
+  // Wrapped onNodesChange: intercepts position/remove changes for history
+  const handleNodesChange = useCallback((changes: NodeChange<FlowNode>[]) => {
+    // Snapshot before applying
+    const prevNodes = nodes;
+    const prevEdges = edges;
+    const nextNodes = applyNodeChanges(changes, prevNodes);
+    // Only record if something structural changed (not just selection/dimensions)
+    const hasPositionOrRemove = changes.some((c) => c.type === 'position' || c.type === 'remove');
+    if (hasPositionOrRemove) {
+      const actions = extractNodeChanges(prevNodes, nextNodes, prevEdges, edges);
+      for (const action of actions) {
+        recordAction(action);
+      }
+    }
+    setNodes(nextNodes);
+  }, [nodes, edges, setNodes, recordAction]);
+
+  // Wrapped onEdgesChange: intercepts remove changes for history
+  const handleEdgesChange = useCallback((changes: EdgeChange<FlowEdge>[]) => {
+    const prevEdges = edges;
+    const nextEdges = applyEdgeChanges(changes, prevEdges);
+    const hasRemove = changes.some((c) => c.type === 'remove');
+    if (hasRemove) {
+      const actions = extractEdgeChanges(prevEdges, nextEdges);
+      for (const action of actions) {
+        recordAction(action);
+      }
+    }
+    setEdges(nextEdges);
+  }, [edges, setEdges, recordAction]);
+
   // Undo handler
   const handleUndo = useCallback(() => {
     setHistory((prev) => {
@@ -188,9 +220,31 @@ function AppInner() {
   const updateNode = (field: 'id' | 'type', value: string) => {
     if (!selectedId) return;
     const oldId = selectedId;
-    setNodes((items) => items.map((node) => node.id === oldId
-      ? { ...node, id: field === 'id' ? value : node.id, data: { ...node.data, [field]: value } }
-      : node));
+    const beforeNode = nodes.find((n) => n.id === oldId);
+    if (!beforeNode) return;
+    const afterNode: FlowNode = {
+      ...beforeNode,
+      id: field === 'id' ? value : beforeNode.id,
+      data: { ...beforeNode.data, [field]: value },
+    };
+    // Record edge updates for id renames
+    const edgeUpdates: { oldEdge: FlowEdge; newEdge: FlowEdge }[] = [];
+    if (field === 'id') {
+      for (const edge of edges) {
+        if (edge.source === oldId || edge.target === oldId) {
+          edgeUpdates.push({
+            oldEdge: edge,
+            newEdge: {
+              ...edge,
+              source: edge.source === oldId ? value : edge.source,
+              target: edge.target === oldId ? value : edge.target,
+            },
+          });
+        }
+      }
+    }
+    recordAction({ type: 'updateNode', nodeId: oldId, before: beforeNode, after: afterNode, edgeUpdates: edgeUpdates.length ? edgeUpdates : undefined });
+    setNodes((items) => items.map((node) => node.id === oldId ? afterNode : node));
     if (field === 'id') {
       setEdges((items) => items.map((edge) => ({
         ...edge,
@@ -211,7 +265,9 @@ function AppInner() {
 
   const applyConfig = () => {
     if (!selectedId) return;
-    const nodeType = nodes.find((n) => n.id === selectedId)?.data.type ?? '';
+    const beforeNode = nodes.find((n) => n.id === selectedId);
+    if (!beforeNode) return;
+    const nodeType = beforeNode.data.type ?? '';
     const result = parseConfigEdit(nodeType, configText, formValues);
     if (!result.ok) {
       setConfigError(result.error);
@@ -219,23 +275,25 @@ function AppInner() {
     }
     setFormValues(result.form);
     const nextConfig = formToConfig(nodeType, result.form);
-    setNodes((items) => items.map((node) => node.id === selectedId
-      ? { ...node, data: { ...node.data, config: nextConfig } }
-      : node));
+    const afterNode: FlowNode = { ...beforeNode, data: { ...beforeNode.data, config: nextConfig } };
+    recordAction({ type: 'updateNode', nodeId: selectedId, before: beforeNode, after: afterNode });
+    setNodes((items) => items.map((node) => node.id === selectedId ? afterNode : node));
     setConfigError('');
     setMessage('Config applied');
   };
 
   const updateFormField = (key: string, value: unknown) => {
     if (!selectedId) return;
-    const nodeType = nodes.find((n) => n.id === selectedId)?.data.type ?? '';
+    const beforeNode = nodes.find((n) => n.id === selectedId);
+    if (!beforeNode) return;
+    const nodeType = beforeNode.data.type ?? '';
     const nextForm = { ...formValues, [key]: value };
     setFormValues(nextForm);
     const nextConfig = formToConfig(nodeType, nextForm);
     setConfigText(JSON.stringify(nextConfig, null, 2));
-    setNodes((items) => items.map((node) => node.id === selectedId
-      ? { ...node, data: { ...node.data, config: nextConfig } }
-      : node));
+    const afterNode: FlowNode = { ...beforeNode, data: { ...beforeNode.data, config: nextConfig } };
+    recordAction({ type: 'updateNode', nodeId: selectedId, before: beforeNode, after: afterNode });
+    setNodes((items) => items.map((node) => node.id === selectedId ? afterNode : node));
   };
 
   const addNode = (type: string) => {
@@ -514,8 +572,8 @@ function AppInner() {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
-            onNodesChange={onNodesChange}
-            onEdgesChange={onEdgesChange}
+            onNodesChange={handleNodesChange}
+            onEdgesChange={handleEdgesChange}
             onConnect={onConnect}
             onNodeClick={(_, node) => selectNode(node.id)}
             onSelectionChange={({ nodes: selectedNodes }) => setSelectedId(selectedNodes[0]?.id ?? null)}
