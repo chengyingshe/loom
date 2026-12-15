@@ -27,6 +27,51 @@ async def test_join_modes(join, quorum, branch_count, expected):
     assert result.status == ("completed" if expected else "failed")
 
 @pytest.mark.asyncio
+async def test_any_join_cancels_unfinished_branches():
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"),
+             NodeBase(id="join", type="parallel", config={"_join": "join", "join": "any"})]
+    edges = [EdgeSpec(source="a", target="join"), EdgeSpec(source="b", target="join")]
+    def execute(node, state, inputs):
+        calls.append(node.id)
+        return {"ok": True}
+    result = await Runner(spec(nodes, edges), executor=execute).run()
+    assert result.status == "completed"
+    assert calls == ["a", "join"]
+    assert result.outputs["b"] == {"cancelled": True}
+    assert any(event["kind"] == "node_cancelled" and event["node_id"] == "b" for event in result.events)
+
+@pytest.mark.asyncio
+async def test_gate_retry_edge_rewinds_to_target_and_respects_limit():
+    calls = []
+    nodes = [NodeBase(id="work", type="agent"),
+             NodeBase(id="gate", type="gate", config={"checks": [{"expr": False}], "on_fail": "retry", "max_retries": 2, "fallback": {"safe": True}}),
+             NodeBase(id="done", type="rule", config={"expr": True})]
+    edges = [EdgeSpec(source="work", target="gate"), EdgeSpec(source="gate", target="work", kind="retry"), EdgeSpec(source="gate", target="done")]
+    def execute(node, state, inputs):
+        calls.append(node.id)
+        if node.id == "work":
+            return {"ok": True}
+        if node.id == "gate":
+            return {"retry_requested": True, "max_retries": 2, "fallback": {"safe": True}}
+        return {}
+    result = await Runner(spec(nodes, edges), executor=execute).run()
+    assert result.status == "completed"
+    assert calls == ["work", "gate", "work", "gate", "work", "gate", "done"]
+    assert result.outputs["gate"] == {"safe": True}
+    assert [event["attempt"] for event in result.events if event["kind"] == "node_retry"] == [1, 2]
+
+@pytest.mark.asyncio
+async def test_skipped_node_propagates_completion_to_downstream():
+    nodes = [NodeBase(id="skip", type="rule", when="False"),
+             NodeBase(id="next", type="rule", config={"expr": True})]
+    result = await Runner(spec(nodes, [EdgeSpec(source="skip", target="next")])).run()
+    assert result.status == "completed"
+    assert result.outputs["skip"] == {"skipped": True}
+    assert result.outputs["next"]["value"] is True
+    assert any(event["kind"] == "node_skipped" and event["node_id"] == "skip" for event in result.events)
+
+@pytest.mark.asyncio
 async def test_loop_budget_declared_and_subworkflow_frame():
     child = spec([NodeBase(id="child", type="rule", config={"expr": "True"})])
     nodes = [NodeBase(id="loop", type="loop", config={"max_rounds": 2, "body": {}}),

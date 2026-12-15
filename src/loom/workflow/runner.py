@@ -18,7 +18,7 @@ def _capability_name(config: dict, node_type: str) -> str:
 import asyncio
 
 from .canonical import spec_hash
-from .checkpoint import checkpoint_store
+from .checkpoint import CheckpointCorruptError, checkpoint_store
 from .expr import compile_expr
 from .journal import Journal
 from .registry import Registry
@@ -48,16 +48,22 @@ class Runner:
 
     async def run(self, inputs=None, run_id="run", *, executor=None):
         cp = checkpoint_store(self.store)
-        snap = cp.load(run_id) or {}
+        try:
+            snap = cp.load(run_id) or {}
+        except CheckpointCorruptError as exc:
+            return self._result("failed", build_state(self.spec, inputs or {}), run_id, Journal(), str(exc), {})
         if snap.get("canonical_hash") and snap["canonical_hash"] != spec_hash(self.spec):
             return self._result("failed", build_state(self.spec, inputs or {}), run_id, Journal(list(snap.get("events", []))), "spec changed; checkpoint rejected", dict(snap.get("outcomes", {})))
         state = build_state(self.spec, {**(inputs or {}), **snap.get("state", {})})
         done = set(snap.get("done", []))
         outcomes = dict(snap.get("outcomes", {}))
         retry_counts = dict(snap.get("retry_counts", {}))
+        forced_ready = set(snap.get("forced_ready", []))
         journal = Journal(list(snap.get("events", [])))
         # Pending writes are replayed exactly once when a checkpoint was
         # captured between intent and outcome; never invoke the writer again.
+        pending_review = False
+        recovered_pending = False
         for event in journal.events:
             activation_id = event.get("activation_id")
             if event.get("kind") == "pending_writes" and "output" in event and activation_id not in outcomes:
@@ -67,6 +73,23 @@ class Runner:
                 journal.outcome(activation_id, output)
                 outcomes[activation_id] = output
                 done.add(activation_id)
+                recovered_pending = True
+            elif event.get("kind") == "pending_writes" and activation_id not in outcomes:
+                # The writer may have completed but its result was lost. Never
+                # invoke a potentially non-idempotent writer a second time.
+                state.apply(event.get("writes", {}))
+                output = {"recovered": True, "needs_review": True}
+                journal.outcome(activation_id, output)
+                outcomes[activation_id] = output
+                done.add(activation_id)
+                pending_review = True
+                recovered_pending = True
+        if recovered_pending:
+            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
+                             "events": journal.events, "budget": snap.get("budget"),
+                             "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+            if pending_review:
+                return self._result("paused", state, run_id, journal, "pending write requires review", outcomes)
         ledger = BudgetLedger.restore(snap["budget"]) if snap.get("budget") else BudgetLedger(self.spec.budget)
         nodes = {n.id: n for n in self.spec.nodes}
         incoming = {n.id: [] for n in self.spec.nodes}
@@ -75,10 +98,15 @@ class Runner:
         fn = executor or self.executor
         try:
             while len(done) < len(nodes):
-                ready = [n for n in self.spec.nodes if n.id not in done and self._ready(n, incoming[n.id], done, outcomes, state, inputs or {})]
+                ready = [n for n in self.spec.nodes if n.id not in done and (n.id in forced_ready or self._ready(n, incoming[n.id], done, outcomes, state, inputs or {}))]
                 if not ready:
                     return self._result("failed", state, run_id, journal, "no ready nodes", outcomes)
-                node = min(ready, key=lambda x: x.id)
+                def ready_key(item):
+                    config = item.config if isinstance(item.config, dict) else {}
+                    urgent_join = item.type == "parallel" and config.get("join") in {"any", "quorum"}
+                    return (0 if urgent_join else 1, item.id)
+                node = min(ready, key=ready_key)
+                forced_ready.discard(node.id)
                 if node.when and not self._condition(node.when, state, inputs or {}, node):
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
@@ -110,8 +138,13 @@ class Runner:
                         ledger.release({"steps": 1}, node.id)
                         if attempt < max_retries:
                             retry_counts[node.id] = attempt + 1
+                            retry_targets = [e.target for e in self.spec.edges if e.source == node.id and e.kind == "retry"]
+                            for target in retry_targets:
+                                done.discard(target)
+                                outcomes.pop(target, None)
+                                forced_ready.add(target)
                             journal.append("node_retry", node_id=node.id, attempt=attempt + 1)
-                            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "forced_ready": sorted(forced_ready), "canonical_hash": spec_hash(self.spec)})
                             continue
                         value = value.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})
                     if isinstance(value, dict) and value.get("terminal"):
@@ -119,18 +152,37 @@ class Runner:
                         outcomes[node.id] = value
                         cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
+                    if node.type == "parallel":
+                        config = node.config if isinstance(node.config, dict) else {}
+                        mode = config.get("join")
+                        if mode in {"any", "quorum"}:
+                            threshold = 1 if mode == "any" else int(config.get("quorum", 1))
+                            sources = [e.source for e in self.spec.edges if e.target == node.id and e.kind != "retry"]
+                            completed = [source for source in sources if source in done]
+                            if len(completed) >= threshold:
+                                for source in sources:
+                                    if source not in done:
+                                        done.add(source)
+                                        outcomes[source] = {"cancelled": True}
+                                        journal.append("node_cancelled", node_id=source, reason="parallel_join")
                     writes, output = self._normalise(value)
                     if value.get("human_pending"):
                         writes = (inputs or {}).get("human_response", {})
                         output = {"accepted": True}
                     if writes:
+                        # Persist the write intent against the pre-write state.
+                        # A crash after this save can recover the intent without
+                        # invoking the writer again.
                         journal.pending(node.id, writes, output)
+                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
+                                         "events": journal.events, "budget": ledger.snapshot(),
+                                         "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                         state.apply(writes, allowed=set(node.writes) if node.writes else None)
                     journal.outcome(node.id, output)
                     outcomes[node.id] = output
                     ledger.settle({"steps": 1}, node.id)
                 done.add(node.id)
-                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "forced_ready": sorted(forced_ready), "canonical_hash": spec_hash(self.spec)})
         except BudgetExceeded as exc:
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)
         return self._result("completed", state, run_id, journal, None, outcomes)
@@ -254,8 +306,13 @@ class Runner:
     def _result(self, status, state, run_id, journal, reason, outcomes):
         return WorkflowResult(status, state.snapshot(), run_id, journal.events, reason, spec_hash(self.spec), outcomes)
 
-    async def replay(self, events, inputs=None):
+    async def replay(self, events, inputs=None, until_seq=None):
         """Replay a journal deterministically without invoking node executors."""
         state = build_state(self.spec, inputs or {})
-        Journal(list(events)).replay_writes(state)
-        return self._result("completed", state, "replay", Journal(list(events)), None, {})
+        journal = Journal(list(events))
+        journal.replay_to(state, until_seq)
+        return self._result("completed", state, "replay", journal, None, {})
+
+    def fork(self, events, *, at_seq=None):
+        """Return an independent journal trajectory from an event prefix."""
+        return Journal(list(events)).fork(at_seq=at_seq)
