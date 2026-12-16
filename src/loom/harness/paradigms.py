@@ -35,6 +35,7 @@ class ParadigmAgent:
     loop: AgentLoop
     paradigm: str
     max_steps: int | None = None
+    _pending_resume: dict[str, Any] | None = field(default=None, init=False, repr=False)
 
     @property
     def journal(self) -> CoreJournal:
@@ -56,12 +57,25 @@ class ParadigmAgent:
             result = LoopResult(output=str(exc), usage=self.ledger.usage,
                                 stop_reason=StopReason(code="invalid_model_output", message=str(exc)))
         _attach_trace(result, self.journal)
+        self._set_resume_state(result, {})
         return result
 
     async def resume(self, pause_token: str, *, approve: bool, reason: str = ""):
+        state = self._pending_resume
+        if state is None:
+            raise RuntimeError("no paradigm pause is pending")
+        if pause_token != state["token"]:
+            raise ValueError("pause token does not match the pending paradigm pause")
         result = await self.loop.resume(pause_token, approve=approve, reason=reason)
         _attach_trace(result, self.journal)
+        self._set_resume_state(result, state)
         return result
+
+    def _set_resume_state(self, result: Any, state: dict[str, Any]) -> None:
+        if isinstance(result, _PAUSE_RESULTS):
+            self._pending_resume = {**state, "token": result.pause_token}
+        else:
+            self._pending_resume = None
 
     def run_sync(self, prompt: str):
         import asyncio
@@ -233,6 +247,29 @@ class PlanExecuteAgent(ParadigmAgent):
         if isinstance(approved, LoopResult):
             return approved
         result = await self._execute(prompt)
+        if isinstance(result, _PAUSE_RESULTS):
+            self._set_resume_state(result, self._execution_resume_state(prompt))
+            return result
+        return await self._finish_control_loop(prompt, result)
+
+    async def resume(self, pause_token: str, *, approve: bool, reason: str = ""):
+        state = self._pending_resume
+        if state is None or state.get("phase") != "execute":
+            raise RuntimeError("no plan_execute pause is pending")
+        if pause_token != state["token"]:
+            raise ValueError("pause token does not match the pending plan_execute pause")
+        result = await self.loop.resume(pause_token, approve=approve, reason=reason)
+        if isinstance(result, _PAUSE_RESULTS):
+            self._set_resume_state(result, state)
+            _attach_trace(result, self.journal)
+            return result
+        self._finish_execution(result, state["version"], state["before"])
+        result = await self._finish_control_loop(state["prompt"], result)
+        _attach_trace(result, self.journal)
+        self._set_resume_state(result, {})
+        return result
+
+    async def _finish_control_loop(self, prompt: str, result: Any):
         while True:
             unfinished = _unfinished_steps(self.planning.plan, self.journal)
             if not self.stop_on_blocked or not unfinished:
@@ -252,6 +289,9 @@ class PlanExecuteAgent(ParadigmAgent):
             if isinstance(approved, LoopResult):
                 return _plan_stopped(result, approved.stop_reason)
             result = await self._execute(prompt, resumed=_resumed_steps(approved))
+            if isinstance(result, _PAUSE_RESULTS):
+                self._set_resume_state(result, self._execution_resume_state(prompt))
+                return result
 
     async def _propose(self, prompt: str, *, replan_from: str | None = None):
         """Create one plan, record it, and gate it before any execution.
@@ -307,12 +347,26 @@ class PlanExecuteAgent(ParadigmAgent):
                                 execution=self.executions, pending=len(result.requests))
             _attach_trace(result, self.journal)
             return result
+        self._finish_execution(result, version, before)
+        _attach_trace(result, self.journal)
+        return result
+
+    def _finish_execution(self, result: Any, version: int, before: dict[str, str]) -> None:
         changed = _progressed(before, self.planning.plan)
         self.journal.append("plan_execution_finished", version=version, execution=self.executions,
                             stop_reason=_stop_code(result), progressed=changed,
                             steps=self.planning.plan.dump()["steps"])
-        _attach_trace(result, self.journal)
-        return result
+
+    def _execution_resume_state(self, prompt: str) -> dict[str, Any]:
+        started = next(
+            event for event in reversed(self.journal.events)
+            if event["kind"] == "plan_execution_started"
+        )
+        return {
+            "phase": "execute", "prompt": prompt, "version": started["version"],
+            "before": {step["id"]: step["status"] for step in started["steps"]},
+            "resumed": None,
+        }
 
     async def _loop_run(self, prompt: str):
         try:
@@ -468,29 +522,16 @@ class ReflexionAgent(ParadigmAgent):
         reflection = ""
         result = None
         for attempt in range(self.max_retries + 1):
-            current = prompt if not reflection else f"{prompt}\nPrevious reflection: {reflection}"
-            self.journal.append("attempt", number=attempt)
-            result = await self._loop_run(current)
+            result = await self._attempt(prompt, reflection, attempt)
             if isinstance(result, _PAUSE_RESULTS):
-                self.journal.append("reflexion_paused", attempt=attempt)
-                _attach_trace(result, self.journal)
+                self._set_resume_state(result, {
+                    "phase": "attempt", "prompt": prompt,
+                    "reflection": reflection, "attempt": attempt,
+                })
                 return result
-            output = getattr(result, "output", "")
-            if _stop_code(result) is not None:
-                _attach_trace(result, self.journal)
+            result, reflection, done = await self._evaluate(prompt, reflection, attempt, result)
+            if done:
                 return result
-            if self.evaluator is None:
-                self.journal.append("evaluation", attempt=attempt, passed=True, reason="no evaluator configured")
-                _attach_trace(result, self.journal)
-                return result
-            verdict = await _call_maybe_async(self.evaluator, prompt, output)
-            passed, reason = _evaluation(verdict)
-            self.journal.append("evaluation", attempt=attempt, passed=passed, reason=reason)
-            if passed:
-                _attach_trace(result, self.journal)
-                return result
-            reflection = reason or "revise the previous attempt"
-            self.journal.append("reflection", attempt=attempt, text=reflection)
         self.journal.append("reflexion_exhausted", max_retries=self.max_retries)
         result = _stopped(
             f"retry budget exhausted ({self.max_retries})", self.journal,
@@ -498,6 +539,70 @@ class ReflexionAgent(ParadigmAgent):
             StopReason(code="reflexion_exhausted", message=f"retry budget exhausted ({self.max_retries})"),
         )
         return result
+
+    async def resume(self, pause_token: str, *, approve: bool, reason: str = ""):
+        state = self._pending_resume
+        if state is None or state.get("phase") != "attempt":
+            raise RuntimeError("no reflexion pause is pending")
+        if pause_token != state["token"]:
+            raise ValueError("pause token does not match the pending reflexion pause")
+        result = await self.loop.resume(pause_token, approve=approve, reason=reason)
+        if isinstance(result, _PAUSE_RESULTS):
+            self._set_resume_state(result, state)
+            return result
+        result, reflection, done = await self._evaluate(
+            state["prompt"], state["reflection"], state["attempt"], result,
+        )
+        if done:
+            self._set_resume_state(result, {})
+            _attach_trace(result, self.journal)
+            return result
+        for attempt in range(state["attempt"] + 1, self.max_retries + 1):
+            result = await self._attempt(state["prompt"], reflection, attempt)
+            if isinstance(result, _PAUSE_RESULTS):
+                self._set_resume_state(result, {
+                    "phase": "attempt", "prompt": state["prompt"],
+                    "reflection": reflection, "attempt": attempt,
+                })
+                return result
+            result, reflection, done = await self._evaluate(
+                state["prompt"], reflection, attempt, result,
+            )
+            if done:
+                self._set_resume_state(result, {})
+                _attach_trace(result, self.journal)
+                return result
+        self.journal.append("reflexion_exhausted", max_retries=self.max_retries)
+        result = _stopped(
+            f"retry budget exhausted ({self.max_retries})", self.journal, self.ledger.usage,
+            StopReason(code="reflexion_exhausted", message=f"retry budget exhausted ({self.max_retries})"),
+        )
+        self._set_resume_state(result, {})
+        return result
+
+    async def _attempt(self, prompt: str, reflection: str, attempt: int):
+        current = prompt if not reflection else f"{prompt}\nPrevious reflection: {reflection}"
+        self.journal.append("attempt", number=attempt)
+        result = await self._loop_run(current)
+        if isinstance(result, _PAUSE_RESULTS):
+            self.journal.append("reflexion_paused", attempt=attempt)
+        return result
+
+    async def _evaluate(self, prompt: str, reflection: str, attempt: int, result: Any):
+        output = getattr(result, "output", "")
+        if _stop_code(result) is not None:
+            return result, reflection, True
+        if self.evaluator is None:
+            self.journal.append("evaluation", attempt=attempt, passed=True, reason="no evaluator configured")
+            return result, reflection, True
+        verdict = await _call_maybe_async(self.evaluator, prompt, output)
+        passed, reason = _evaluation(verdict)
+        self.journal.append("evaluation", attempt=attempt, passed=passed, reason=reason)
+        if passed:
+            return result, reflection, True
+        reflection = reason or "revise the previous attempt"
+        self.journal.append("reflection", attempt=attempt, text=reflection)
+        return result, reflection, False
 
     async def _loop_run(self, prompt):
         try:
@@ -544,12 +649,15 @@ class DebateAgent(ParadigmAgent):
         views: list[str] = []
         for round_number in range(self.max_rounds):
             self.journal.append("round", number=round_number)
-            for perspective in self.perspectives:
+            for perspective_index, perspective in enumerate(self.perspectives):
                 context = "\nPrevious viewpoints:\n" + "\n".join(views) if views else ""
                 result = await self._loop_run(f"Debate as {perspective}: {prompt}{context}")
                 if isinstance(result, _PAUSE_RESULTS):
                     self.journal.append("debate_paused", round=round_number, perspective=perspective)
-                    _attach_trace(result, self.journal)
+                    self._set_resume_state(result, {
+                        "phase": "viewpoint", "prompt": prompt, "views": views,
+                        "round": round_number, "perspective_index": perspective_index,
+                    })
                     return result
                 if _stop_code(result) is not None:
                     _attach_trace(result, self.journal)
@@ -557,6 +665,56 @@ class DebateAgent(ParadigmAgent):
                 view = getattr(result, "output", "")
                 views.append(view)
                 self.journal.append("viewpoint", round=round_number, perspective=perspective, text=view)
+        return await self._verdict(prompt, views)
+
+    async def resume(self, pause_token: str, *, approve: bool, reason: str = ""):
+        state = self._pending_resume
+        if state is None or state.get("phase") != "viewpoint":
+            raise RuntimeError("no debate pause is pending")
+        if pause_token != state["token"]:
+            raise ValueError("pause token does not match the pending debate pause")
+        result = await self.loop.resume(pause_token, approve=approve, reason=reason)
+        if isinstance(result, _PAUSE_RESULTS):
+            self._set_resume_state(result, state)
+            return result
+        if _stop_code(result) is not None:
+            self._set_resume_state(result, {})
+            _attach_trace(result, self.journal)
+            return result
+        views = list(state["views"])
+        round_number = state["round"]
+        perspective_index = state["perspective_index"]
+        perspective = self.perspectives[perspective_index]
+        view = getattr(result, "output", "")
+        views.append(view)
+        self.journal.append("viewpoint", round=round_number, perspective=perspective, text=view)
+        for current_round in range(round_number, self.max_rounds):
+            if current_round != round_number:
+                self.journal.append("round", number=current_round)
+            start = perspective_index + 1 if current_round == round_number else 0
+            for index in range(start, len(self.perspectives)):
+                perspective = self.perspectives[index]
+                context = "\nPrevious viewpoints:\n" + "\n".join(views) if views else ""
+                result = await self._loop_run(f"Debate as {perspective}: {state['prompt']}{context}")
+                if isinstance(result, _PAUSE_RESULTS):
+                    self.journal.append("debate_paused", round=current_round, perspective=perspective)
+                    self._set_resume_state(result, {
+                        "phase": "viewpoint", "prompt": state["prompt"], "views": views,
+                        "round": current_round, "perspective_index": index,
+                    })
+                    return result
+                if _stop_code(result) is not None:
+                    self._set_resume_state(result, {})
+                    _attach_trace(result, self.journal)
+                    return result
+                view = getattr(result, "output", "")
+                views.append(view)
+                self.journal.append("viewpoint", round=current_round, perspective=perspective, text=view)
+        result = await self._verdict(state["prompt"], views)
+        self._set_resume_state(result, {})
+        return result
+
+    async def _verdict(self, prompt: str, views: list[str]):
         decision = await _call_maybe_async(self.judge, prompt, views) if self.judge else (views[-1] if views else "")
         self.journal.append("verdict", rounds=self.max_rounds, decision=decision)
         result = LoopResult(output=str(decision), usage=self.ledger.usage, events=())
@@ -579,7 +737,11 @@ def debate_agent(*, model, tools=(), budget=None, policy=PolicyMode.DEFAULT,
 
     Each perspective is a governed model turn; ``judge`` receives the task
     and ordered viewpoints.  ``max_rounds`` bounds the debate and the verdict
-    is journaled before returning.
+    is journaled before returning.  If a perspective's tool approval is
+    rejected, the governed loop continues with the rejection message; the
+    resulting model output is recorded as that perspective's viewpoint and
+    the debate still reaches the judge unless the loop reports a terminal
+    stop.
     """
     if max_rounds < 1 or not perspectives:
         raise ValueError("max_rounds must be >= 1 and perspectives must not be empty")
