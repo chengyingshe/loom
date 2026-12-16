@@ -1,53 +1,59 @@
 # Sell outreach agent
 
-This is a governed outreach agent reference application. It keeps discovery,
-evidence, saving, drafting, compliance, confirmation, sending, and follow-up
-as explicit workflow stages so every external side effect is reviewable.
+Targeted source discovery and entity extraction for product/KOL intelligence, with compliance-gated draft preparation. This demo searches specific platforms (TikTok, Meta, X, Amazon), extracts products and KOLs, scores and deduplicates them, applies compliance gates, and generates outreach drafts — all without sending anything.
 
-## Architecture
+```text
+plan → search_parallel → evidence → extract → dedupe/score → compliance gate → synthesize → draft → confirm
+         | fixture (default) / ddgs site: (LOOM_REAL_SEARCH=1)    | journal + budget
+         +-------------- official API adapter protocol (opt-in, no key = skip)
+```
 
-| Stage | Responsibility |
-| --- | --- |
-| `discover` | Find candidate leads. |
-| `evidence` | Require a source URL and recipient address. |
-| `save` | Persist the lead idempotently. |
-| `draft` | Produce the exact message body for review. |
-| `compliance` | Re-check suppression, unsubscribe state, and daily limit. |
-| `confirm` | Require a human to approve the exact recipient and copy. |
-| `send` | Perform one approved, intent-idempotent send. |
-| `followup` | Keep bounded reply-thread follow-up state. |
-
-`workflow.py` is the code entry point and `sell_outreach.json` is the matching
-serialized entry point; both must have the same semantic workflow shape and
-hash. `backend.py` is the zero-network fake used by the executable example.
-The HTTP adapter in `sell_backend.py` remains opt-in and is covered by injected
-transport tests. The original contract and production enablement checklist are
-preserved in [`INTEGRATION.md`](INTEGRATION.md).
-
-## Run the zero-key example
-
-From the repository root:
+## Run without credentials
 
 ```bash
 uv run python -m examples.sell_outreach_agent
 uv run python examples/07_sell_outreach.py
 ```
 
-Both commands use `FakeSellBackend` by default and should exit with status 0.
-Their output includes a matching workflow hash, `json_hash_matches: True`, one
-sent fake message, and the journal event count. The first send attempt is
-intentionally rejected until explicit approval, then the same message is sent
-once.
+Both commands use local fixture data (`sample_sources.json`) with zero network and zero API keys, and exit with status 0. Output includes a Markdown report with product table, KOL table, scoring breakdown, numbered citations, uncertainty notes, and pending-confirmation drafts.
 
-## Compliance boundaries
+For live search with DuckDuckGo `site:` queries:
 
-- Do not touch Sell production or server 2, and do not send real email from
-  this example. The default fake backend performs no network I/O.
-- `SellBackend` is opt-in and requires `SELL_API_TOKEN`; missing credentials
-  fail clearly and never fall back to the fake backend. Tokens never enter
-  source, tests, journals, or logs.
-- Real sending requires human confirmation for each exact recipient and body.
-  Re-check suppression, unsubscribe state, and daily quota immediately before
-  every message; do not batch or auto-confirm.
-- Production enablement still requires the explicit confirmation checklist in
-  [`INTEGRATION.md`](INTEGRATION.md).
+```bash
+LOOM_REAL_SEARCH=1 uv run python -m examples.sell_outreach_agent "fitness tracker"
+```
+
+Search failures degrade gracefully: the source is annotated as failed in the report, and results from other sources are preserved. No data is fabricated.
+
+For optional model-enhanced extraction/synthesis:
+
+```bash
+LOOM_REAL_MODEL=1 uv run python -m examples.sell_outreach_agent
+```
+
+The model reads `SUB2API_KEY` from environment; missing keys fall back to deterministic mode. Keys never enter logs, journals, or output.
+
+## Official API adapters
+
+The `SourceAdapter` protocol supports injection of official APIs (Meta Ad Library, X API, TikTok Research API, Amazon PA-API). By default, no adapters are active. When a key is configured, adapters participate in search; without keys, they are explicitly skipped and noted.
+
+## Compliance boundaries (red lines)
+
+- **No real sending.** Default path produces drafts only; `sent_count` is always 0. Drafts carry `status=pending_confirm`.
+- **No private data.** Only publicly available commercial information is collected. Private email/phone numbers are never inferred or generated.
+- **No login bypass.** Real search uses only public search results. No scraping of authenticated content.
+- **Suppression respected.** Contacts on the suppression list are excluded before draft generation.
+- **Evidence required.** Every entity in the report has at least one cited source URL. Entities without evidence are discarded.
+- **Fixture is fictional.** `sample_sources.json` and `sample_report.md` are clearly marked as demonstration data. Never treat them as real market intelligence.
+- **Human confirmation required.** Real outreach requires per-message human approval of exact recipient and copy. This example provides no real send channel.
+- **No production contact.** Do not touch sell production servers from this example.
+
+## Sample output
+
+`sample_report.md` is the checked-in output of a zero-key fixture run. It contains:
+- Product table with name, category, price signal, platform, score, and evidence references
+- KOL candidate table with handle, platform, follower tier, tags, score, public contact, and evidence
+- Scoring methodology with explicit weights
+- Uncertainty section noting fixture-only mode
+- Numbered source citation list
+- Draft outreach messages marked as pending confirmation
