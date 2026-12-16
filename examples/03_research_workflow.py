@@ -26,6 +26,13 @@ from loom.workflow import Workflow, agent, fetch, gate, human, join, llm, parall
 
 SPEC_PATH = Path(__file__).with_name("03_research_workflow.json")
 
+# Deterministic replies for the two llm nodes (plan, write) so the zero-key
+# ScriptedModel path reaches the human-approval pause instead of exhausting.
+SCRIPTED_EVENTS = [
+    "Research plan: search LOOM docs, fetch primary sources, collect evidence with citations.",
+    "Draft report: LOOM is a minimal agent runtime with replayable journals, policy gates, and hard budgets.",
+]
+
 
 def build_workflow() -> Workflow:
     return (
@@ -58,13 +65,15 @@ async def main() -> None:
     workflow = build_workflow()
     print("spec_hash:", workflow.spec_hash)
     print("json_matches_fixture:", json.loads(spec_json()) == json.loads(SPEC_PATH.read_text()))
-    model = make_model([])
+    model = make_model(SCRIPTED_EVENTS)
     print_model_mode(model)
     result = await workflow.run(
         {"topic": "LOOM agent runtime"}, model=model,
         checkpoint_store=Path(tempfile.mkdtemp(prefix="loom-example-checkpoints-")),
     )
     print(result.status, result.journal_ref)
+    if result.stop_reason:
+        print("stop_reason:", result.stop_reason)
 
 
 if __name__ == "__main__":
