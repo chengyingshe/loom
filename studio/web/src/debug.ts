@@ -7,7 +7,7 @@
  * 2. Real stepping: calls backend step/resume/breakpoint APIs that drive
  *    the Runner with stop_after/stop_nodes, returning real paused states.
  */
-import type { JournalEvent, RunResponse } from './studio';
+import { journalRows, type JournalEvent, type JournalRow, type RunResponse } from './studio';
 
 // --- Cursor replay (unchanged, for journal viewing) ---
 
@@ -113,8 +113,9 @@ export function toggleSteppedBreakpoint(state: SteppedRunState, nodeId: string):
 }
 
 /** Unified I/O selection for cursor replay and stepped modes.
- *  - Stepped mode (stepped.runId set): uses last completed event from stepped.lastResponse
- *  - Cursor mode (no stepped run): uses nodeInputsAtCursor/nodeOutputsAtCursor from debug state
+ *  When debug.cursor >= 0, always derives I/O from the cursor position
+ *  (this enables range-slider replay even during stepped terminal states).
+ *  Only when cursor is -1 does it fall back to stepped.lastResponse latest.
  */
 export type ActiveDebugIO = {
   nodeId: string;
@@ -123,7 +124,19 @@ export type ActiveDebugIO = {
 };
 
 export function activeDebugIO(debug: DebugState, stepped: SteppedRunState): ActiveDebugIO {
-  // Stepped mode takes priority when a stepped run is active
+  // When cursor is positioned (>= 0), always use cursor-based I/O.
+  // This applies in both pure replay mode AND stepped terminal/paused states,
+  // enabling the range slider to replay I/O at any event position.
+  if (debug.cursor >= 0 && debug.cursor < debug.events.length) {
+    const event = debug.events[debug.cursor];
+    const nodeId = eventNodeId(event);
+    return {
+      nodeId,
+      inputs: nodeInputsAtCursor(debug),
+      outputs: nodeOutputsAtCursor(debug),
+    };
+  }
+  // Cursor at -1: fall back to stepped latest if available
   if (stepped.runId && stepped.lastResponse) {
     const events = stepped.lastResponse.events ?? [];
     const lastCompleted = events.filter((e) => e.kind === 'node_completed').pop();
@@ -134,17 +147,7 @@ export function activeDebugIO(debug: DebugState, stepped: SteppedRunState): Acti
       outputs: (lastCompleted.outputs ?? {}) as Record<string, unknown>,
     };
   }
-  // Cursor mode: derive from debug cursor position
-  if (debug.cursor < 0 || debug.cursor >= debug.events.length) {
-    return { nodeId: '', inputs: {}, outputs: {} };
-  }
-  const event = debug.events[debug.cursor];
-  const nodeId = eventNodeId(event);
-  return {
-    nodeId,
-    inputs: nodeInputsAtCursor(debug),
-    outputs: nodeOutputsAtCursor(debug),
-  };
+  return { nodeId: '', inputs: {}, outputs: {} };
 }
 
 /** Set cursor to an absolute position (for range slider binding).
@@ -155,6 +158,25 @@ export function setCursor(state: DebugState, position: number): DebugState {
   const clamped = Math.max(0, Math.min(position, state.events.length - 1));
   if (clamped === state.cursor && !state.paused) return state;
   return { ...state, cursor: clamped, paused: false, pausedAtNodeId: null };
+}
+
+/** Result of applying a cursor change: updated debug state + scoped journal rows.
+ *  Used by applyCursorView so that range/prev/next all share one code path
+ *  that updates both debug state and the visible journal list. */
+export type CursorViewResult = {
+  debug: DebugState;
+  rows: JournalRow[];
+};
+
+/** Unified cursor application: moves cursor, computes scoped events,
+ *  and returns journal rows for the truncated view. All cursor-moving
+ *  UI actions (range onChange, Prev, Next) should use this. */
+export function applyCursorView(
+  _prev: DebugState,
+  nextDebug: DebugState,
+): CursorViewResult {
+  const scoped = cursorEvents(nextDebug);
+  return { debug: nextDebug, rows: journalRows({ events: scoped }) };
 }
 
 /** Determine whether cursor replay controls should be visible.

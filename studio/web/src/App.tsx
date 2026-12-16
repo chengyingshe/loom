@@ -19,7 +19,7 @@ import {
   cursorEvents,
   createSteppedRunState, resetSteppedState, updateSteppedState,
   toggleSteppedBreakpoint, breakpointNodeId, activeDebugIO,
-  setCursor, shouldShowCursorControls, cursorToLatest,
+  setCursor, shouldShowCursorControls, cursorToLatest, applyCursorView,
   type DebugState, type SteppedRunState,
 } from './debug';
 import { WorkflowNode } from './WorkflowNode';
@@ -617,23 +617,33 @@ function AppInner() {
     }
   };
 
-  // Cursor replay handlers (for viewing historical journal data)
+  // Cursor replay handlers — all use applyCursorView for unified path
   const debugStepForward = () => {
     setDebug((prev) => {
       const next = stepForward(prev);
       if (next.cursor !== prev.cursor) {
-        const scoped = cursorEvents(next);
-        applyJournal(journalRows({ events: scoped }));
+        const view = applyCursorView(prev, next);
+        applyJournal(view.rows);
+        return view.debug;
       }
-      return next;
+      return prev;
     });
   };
   const debugStepBackward = () => {
     setDebug((prev) => {
       const next = stepBackward(prev);
-      const scoped = cursorEvents(next);
-      applyJournal(journalRows({ events: scoped }));
-      return next;
+      const view = applyCursorView(prev, next);
+      applyJournal(view.rows);
+      return view.debug;
+    });
+  };
+  const handleRangeCursorChange = (position: number) => {
+    setDebug((prev) => {
+      const next = setCursor(prev, position);
+      if (next === prev) return prev;
+      const view = applyCursorView(prev, next);
+      applyJournal(view.rows);
+      return view.debug;
     });
   };
 
@@ -772,7 +782,7 @@ function AppInner() {
                     onChange={() => handleToggleBreakpoint(selected.data.id)}
                   />
                   <span className="breakpoint-indicator" aria-hidden="true">●</span>
-                  Breakpoint on this node
+                  Breakpoint (next stepped run only)
                 </label>
               </div>
             </form>
@@ -809,7 +819,7 @@ function AppInner() {
                   min={0}
                   max={Math.max(0, debug.events.length - 1)}
                   value={Math.max(0, debug.cursor)}
-                  onChange={(e) => setDebug((prev) => setCursor(prev, Number(e.target.value)))}
+                  onChange={(e) => handleRangeCursorChange(Number(e.target.value))}
                   aria-label="Journal cursor position"
                 />
               </div>
@@ -831,7 +841,7 @@ function AppInner() {
                       <button
                         type="button"
                         className={`breakpoint-toggle${stepped.breakpoints.has(row.nodeId) ? ' active' : ''}`}
-                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint' : 'Set breakpoint (applies to next stepped run; kept across its steps)'}
+                        title={stepped.breakpoints.has(row.nodeId) ? 'Remove breakpoint (takes effect on next stepped run)' : 'Set breakpoint (takes effect on next stepped run only)'}
                         aria-pressed={stepped.breakpoints.has(row.nodeId)}
                         onClick={(e) => { e.stopPropagation(); handleToggleBreakpoint(row.nodeId); }}
                       >●</button>

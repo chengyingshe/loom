@@ -28,6 +28,7 @@ import {
   setCursor,
   shouldShowCursorControls,
   cursorToLatest,
+  applyCursorView,
   type DebugState,
   type SteppedRunState,
 } from '../src/debug';
@@ -462,9 +463,9 @@ describe('activeDebugIO', () => {
       expect(io.outputs).toEqual({ ok: true });
     });
 
-    it('prefers stepped response over cursor state when both exist', () => {
+    it('cursor >= 0 takes priority over stepped latest when both exist', () => {
       let debug = createDebugState(CURSOR_EVENTS);
-      debug = stepForward(debug); // fetch
+      debug = stepForward(debug); // fetch (cursor=0)
       const stepped = updateSteppedState(createSteppedRunState(), {
         id: 'run-2', status: 'stepped',
         events: [
@@ -473,7 +474,22 @@ describe('activeDebugIO', () => {
         stop_reason: 'step_limit:1',
       });
       const io = activeDebugIO(debug, stepped);
-      // Should use stepped response, NOT cursor position
+      // Cursor at 0 → uses cursor event (fetch), NOT stepped latest
+      expect(io.nodeId).toBe('fetch');
+      expect(io.outputs).toEqual({ text: 'hello' });
+    });
+
+    it('falls back to stepped latest when cursor is -1', () => {
+      const debug = createDebugState(CURSOR_EVENTS); // cursor=-1
+      const stepped = updateSteppedState(createSteppedRunState(), {
+        id: 'run-2', status: 'completed',
+        events: [
+          { seq: 0, kind: 'node_completed', activation_id: 'stepper-node', outputs: { stepped: true }, inputs: { from: 'api' } },
+        ],
+        stop_reason: null,
+      });
+      const io = activeDebugIO(debug, stepped);
+      // cursor=-1 → falls back to stepped latest
       expect(io.nodeId).toBe('stepper-node');
       expect(io.inputs).toEqual({ from: 'api' });
     });
@@ -644,5 +660,119 @@ describe('Properties panel breakpoint toggle integration', () => {
     state = toggleSteppedBreakpoint(state, 'node-a'); // remove
     expect(state.breakpoints.has('node-a')).toBe(false);
     expect(state.breakpoints.has('node-b')).toBe(true);
+  });
+});
+
+// --- C4: terminal/stepped cursor replay affects activeDebugIO and scoped rows ---
+
+describe('cursor replay during stepped terminal state', () => {
+  const STEPPED_EVENTS: JournalEvent[] = [
+    { seq: 0, kind: 'node_completed', activation_id: 'fetch', outputs: { text: 'raw' }, inputs: {} },
+    { seq: 1, kind: 'node_completed', activation_id: 'transform', outputs: { result: 'RAW' }, inputs: { data: 'raw' } },
+    { seq: 2, kind: 'node_completed', activation_id: 'publish', outputs: { url: '/done' }, inputs: { content: 'RAW' } },
+  ];
+
+  function makeCompletedStepped(): SteppedRunState {
+    return updateSteppedState(createSteppedRunState(), {
+      id: 'run-term', status: 'completed', events: STEPPED_EVENTS, stop_reason: null,
+    });
+  }
+
+  it('dragging cursor changes activeDebugIO in completed stepped state', () => {
+    let debug = createDebugState(STEPPED_EVENTS);
+    const stepped = makeCompletedStepped();
+
+    // Cursor at -1 → falls back to stepped latest (publish)
+    let io = activeDebugIO(debug, stepped);
+    expect(io.nodeId).toBe('publish');
+    expect(io.outputs).toEqual({ url: '/done' });
+
+    // Drag to fetch (cursor=0)
+    debug = setCursor(debug, 0);
+    io = activeDebugIO(debug, stepped);
+    expect(io.nodeId).toBe('fetch');
+    expect(io.outputs).toEqual({ text: 'raw' });
+
+    // Drag to transform (cursor=1)
+    debug = setCursor(debug, 1);
+    io = activeDebugIO(debug, stepped);
+    expect(io.nodeId).toBe('transform');
+    expect(io.inputs).toEqual({ data: 'raw' });
+    expect(io.outputs).toEqual({ result: 'RAW' });
+  });
+
+  it('cursor change produces different scoped journal rows', () => {
+    let debug = createDebugState(STEPPED_EVENTS);
+
+    // Cursor at 0 → only fetch row
+    debug = setCursor(debug, 0);
+    let view = applyCursorView(debug, debug);
+    expect(view.rows).toHaveLength(1);
+    expect(view.rows[0].nodeId).toBe('fetch');
+
+    // Cursor at 2 → all three rows
+    debug = setCursor(debug, 2);
+    view = applyCursorView(debug, debug);
+    expect(view.rows).toHaveLength(3);
+    expect(view.rows[2].nodeId).toBe('publish');
+  });
+
+  it('applyCursorView returns consistent debug + rows for prev/next', () => {
+    let debug = createDebugState(STEPPED_EVENTS);
+
+    // Step forward via applyCursorView
+    const next = stepForward(debug);
+    const view = applyCursorView(debug, next);
+    expect(view.debug.cursor).toBe(0);
+    expect(view.rows).toHaveLength(1);
+    expect(view.rows[0].nodeId).toBe('fetch');
+
+    // Step forward again
+    const next2 = stepForward(view.debug);
+    const view2 = applyCursorView(view.debug, next2);
+    expect(view2.debug.cursor).toBe(1);
+    expect(view2.rows).toHaveLength(2);
+    expect(view2.rows[1].nodeId).toBe('transform');
+  });
+
+  it('range setCursor + applyCursorView truncates journal correctly', () => {
+    let debug = createDebugState(STEPPED_EVENTS);
+
+    // Simulate range drag to position 1
+    const ranged = setCursor(debug, 1);
+    const view = applyCursorView(debug, ranged);
+    expect(view.debug.cursor).toBe(1);
+    expect(view.rows).toHaveLength(2);
+    expect(view.rows.map((r) => r.nodeId)).toEqual(['fetch', 'transform']);
+  });
+
+  it('cursorToLatest after resume restores full journal view', () => {
+    let debug = createDebugState(STEPPED_EVENTS);
+    // User drags to middle
+    debug = setCursor(debug, 0);
+    expect(debug.cursor).toBe(0);
+
+    // After resume, cursor snaps to latest
+    debug = cursorToLatest(debug);
+    expect(debug.cursor).toBe(STEPPED_EVENTS.length - 1);
+
+    const view = applyCursorView(debug, debug);
+    expect(view.rows).toHaveLength(STEPPED_EVENTS.length);
+  });
+
+  it('activeDebugIO shows different I/O at each cursor in stepped breakpoint state', () => {
+    let debug = createDebugState(STEPPED_EVENTS);
+    const stepped = updateSteppedState(createSteppedRunState(), {
+      id: 'run-bp', status: 'breakpoint', events: STEPPED_EVENTS, stop_reason: 'breakpoint:publish',
+    });
+
+    debug = setCursor(debug, 0);
+    expect(activeDebugIO(debug, stepped).nodeId).toBe('fetch');
+
+    debug = setCursor(debug, 1);
+    expect(activeDebugIO(debug, stepped).nodeId).toBe('transform');
+
+    debug = setCursor(debug, 2);
+    expect(activeDebugIO(debug, stepped).nodeId).toBe('publish');
   });
 });
