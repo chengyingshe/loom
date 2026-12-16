@@ -12,7 +12,13 @@ from pathlib import Path
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 
-from loom import Budget, OpenAICompatibleModel, ScriptedModel, tool
+try:
+    from examples.model_config import make_model, print_model_mode, real_model_enabled
+except ModuleNotFoundError:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from model_config import make_model, print_model_mode, real_model_enabled
+from loom import Budget, tool
 from loom.core import Policy, PolicyMode
 from loom.workflow import BudgetSpec, EdgeSpec, NodeBase, Runner, WorkflowSpec
 
@@ -124,23 +130,17 @@ class DeepResearch:
     def __init__(self, *, real_model: bool = False, budget: Budget | None = None,
                  searcher: WebSearch | None = None):
         self.real_model = real_model
+        if real_model != real_model_enabled():
+            raise RuntimeError("real_model must follow LOOM_REAL_MODEL")
         self.budget = budget or Budget(steps=20, tokens=12_000, per_tool=12)
         self.searcher = searcher or WebSearch()
         self.model = self._model()
         self.spec = self._spec()
 
     def _model(self):
-        if self.real_model:
-            key = _read_env_value("/home/ubuntu/.tryon-prod.env", "SUB2API_KEY")
-            if not key:
-                raise RuntimeError("LOOM_REAL_MODEL=1 requires SUB2API_KEY")
-            base = _read_env_value("/home/ubuntu/.tryon-prod.env", "SUB2API_BASE_URL") or "https://sub2api.chengying-she.top/v1"
-            return OpenAICompatibleModel(
-                base_url=base, api_key=key, model="gpt-5.6-sol",
-                user_agent=("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                            "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
-            )
-        return ScriptedModel([{"text": "The evidence supports the report below."}])
+        model = make_model([{"text": "The evidence supports the report below."}])
+        print_model_mode(model)
+        return model
 
     def _spec(self) -> WorkflowSpec:
         nodes = [NodeBase(id="plan", type="agent"), NodeBase(id="search_parallel", type="parallel"),
@@ -216,8 +216,7 @@ def _read_env_value(path: str, name: str) -> str | None:
 
 def main() -> None:
     topic = "replayable agent workflows"
-    real = os.getenv("LOOM_REAL_MODEL") == "1"
-    result = asyncio.run(DeepResearch(real_model=real).run(topic))
+    result = asyncio.run(DeepResearch(real_model=real_model_enabled()).run(topic))
     print(result.state.get("report", result.stop_reason or result.status))
     print(f"\n<!-- status={result.status} journal={result.journal_ref} -->")
 

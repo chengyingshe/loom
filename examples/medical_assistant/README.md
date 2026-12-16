@@ -10,12 +10,10 @@ uv run python examples/medical_assistant/medical_assistant.py
 uv run pytest tests/examples/test_medical_assistant.py -q
 ```
 
-默认使用零 key 的 `ScriptedModel`。真实模型模式（需要明确授权、会产生外部 API 费用）仅在 `LOOM_REAL_MODEL=1` 时开启：脚本从 `/home/ubuntu/.tryon-prod.env` 内存读取 `SUB2API_BASE_URL` 与 `SUB2API_KEY`，使用 `gpt-5.6-sol`；密钥不打印，也不进入 journal。当前适配器使用标准 OpenAI-compatible Chat Completions；请求会带 Bearer 认证，但不会把个人信息加入 URL 或 payload 之外的标识。
+默认使用零 key 的 `ScriptedModel`。设置 `LOOM_MODEL_API_KEY` 或 `OPENAI_API_KEY` 才使用 OpenAI-compatible 真实模型；`LOOM_REAL_MODEL=0` 强制 scripted，`=1` 要求 key，非法值报错。可选 `LOOM_MODEL_BASE_URL` 与 `LOOM_MODEL`；启动模式行只显示模型名和主机，不显示 key。
 
 ```bash
-set -a; . /home/ubuntu/.tryon-prod.env; set +a
-LOOM_REAL_MODEL=1 uv run python examples/medical_assistant/medical_assistant.py "发烧两天应该看什么科？"
-LOOM_REAL_MODEL=1 uv run python examples/medical_assistant/medical_assistant.py "我有胸痛和呼吸困难"
+LOOM_MODEL_API_KEY=... LOOM_REAL_MODEL=1 uv run python examples/medical_assistant/medical_assistant.py "发烧两天应该看什么科？"
 ```
 
 红旗示例会在模型调用前停止常规问答，提示立即联系当地急救服务或前往急诊。任何普通回答也带免责声明：仅供健康信息参考，不能替代医生诊断、检查或治疗。可能原因只作信息，建议由专业人员结合病史、查体和检查结果判断。

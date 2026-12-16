@@ -5,9 +5,18 @@ import asyncio
 import tempfile
 from pathlib import Path
 
-from loom import Budget, ScriptedModel, deep_agent
+try:
+    from examples.model_config import make_model
+except ModuleNotFoundError:
+    from model_config import make_model
+from loom import Budget, deep_agent
 from loom.core.loop import CoreJournal
 from loom.middleware import SummarizationMiddleware
+
+try:
+    from examples.model_config import print_model_mode
+except ModuleNotFoundError:
+    from model_config import print_model_mode
 
 
 async def main() -> None:
@@ -16,12 +25,13 @@ async def main() -> None:
     (root / ".loom").mkdir()
     (root / ".loom" / "memory.md").write_text("seed memory")
     (root / "local-source.txt").write_text("offline source content")
-    child = deep_agent(model=ScriptedModel([{"text": "child offline"}]), budget=Budget(steps=2))
-    model = ScriptedModel([
+    child = deep_agent(model=make_model([{"text": "child offline"}]), budget=Budget(steps=2))
+    model = make_model([
         {"tool_call": {"name": "write_plan", "arguments": {"steps": [{"id": "p1", "title": "Plan", "status": "in_progress"}]}}},
         {"tool_call": {"name": "write_memory", "arguments": {"content": "updated memory"}}},
         {"text": "done"},
     ])
+    print_model_mode(model)
     agent = deep_agent(model=model, workspace=root, subagents=[child], budget=Budget(steps=10))
     result = await agent.run("plan and remember")
     while hasattr(result, "resume"):
@@ -29,7 +39,7 @@ async def main() -> None:
     delegated = await agent.loop.registry.get("agent_delegate").call(task="read")
     long_journal = CoreJournal()
     summarizer = SummarizationMiddleware(max_messages=5, tail_messages=1, journal=long_journal)
-    long_agent = deep_agent(model=ScriptedModel([{"text": "compacted answer"}]), workspace=root,
+    long_agent = deep_agent(model=make_model([{"text": "compacted answer"}]), workspace=root,
                             middleware=[summarizer], budget=Budget(steps=4))
     seeded = [{"role": "system", "content": "[loom:note] protected seed"}]
     seeded += [{"role": "user", "content": f"history-{i}-" + "x" * 40} for i in range(6)]

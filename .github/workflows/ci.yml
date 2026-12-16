@@ -21,8 +21,8 @@ jobs:
       - name: Run examples (zero-key scripted mode)
         run: |
           for f in examples/[0-9]*.py examples/rsi_spec_evolution.py; do
-            echo "== "
-            PYTHONPATH=src uv run python "" > /dev/null
+            echo "== $f"
+            LOOM_REAL_MODEL=0 PYTHONPATH=src uv run python "$f" > /dev/null
           done
       - name: Run engineering probes
         run: PYTHONPATH=src uv run python bench/engineering_suite.py

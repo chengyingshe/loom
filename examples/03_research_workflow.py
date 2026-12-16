@@ -9,9 +9,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 from pathlib import Path
 
-from loom import Budget, ScriptedModel
+try:
+    from examples.model_config import make_model
+except ModuleNotFoundError:
+    from model_config import make_model
+from loom import Budget
+
+try:
+    from examples.model_config import print_model_mode
+except ModuleNotFoundError:
+    from model_config import print_model_mode
 from loom.workflow import Workflow, agent, fetch, gate, human, join, llm, parallel, publish, search
 
 SPEC_PATH = Path(__file__).with_name("03_research_workflow.json")
@@ -48,8 +58,11 @@ async def main() -> None:
     workflow = build_workflow()
     print("spec_hash:", workflow.spec_hash)
     print("json_matches_fixture:", json.loads(spec_json()) == json.loads(SPEC_PATH.read_text()))
+    model = make_model([])
+    print_model_mode(model)
     result = await workflow.run(
-        {"topic": "LOOM agent runtime"}, model=ScriptedModel([]), checkpoint_store="file"
+        {"topic": "LOOM agent runtime"}, model=model,
+        checkpoint_store=Path(tempfile.mkdtemp(prefix="loom-example-checkpoints-")),
     )
     print(result.status, result.journal_ref)
 
