@@ -18,12 +18,14 @@ jobs:
       - run: uv run pytest -x -q
       - name: Check examples compile
         run: uv run python -m compileall -q examples
-      - name: Run Example 1
-        run: PYTHONPATH=src uv run python examples/01_hello_agent.py
-      - name: Run Example 2
-        run: PYTHONPATH=src uv run python examples/02_approval_agent.py
-      - name: Run Example 3
-        run: PYTHONPATH=src uv run python examples/03_research_workflow.py
+      - name: Run examples (zero-key scripted mode)
+        env:
+          LOOM_REAL_MODEL: "0"
+        run: |
+          for f in examples/[0-9]*.py examples/rsi_spec_evolution.py; do
+            echo "== "
+            PYTHONPATH=src uv run python "" > /dev/null
+          done
       - name: Run engineering probes
         run: PYTHONPATH=src uv run python bench/engineering_suite.py
       - name: Validate workflow syntax
