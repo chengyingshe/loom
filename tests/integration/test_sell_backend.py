@@ -1,10 +1,7 @@
 import json
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "integration" / "sell-outreach"))
-from backend import OutreachDraft
-from sell_backend import SellAPIError, SellBackend
+from examples.sell_outreach_agent.backend import OutreachDraft
+from examples.sell_outreach_agent.sell_backend import SellAPIError, SellBackend
 
 
 class FakeTransport:

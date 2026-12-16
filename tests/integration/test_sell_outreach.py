@@ -1,10 +1,6 @@
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).parents[2] / "integration" / "sell-outreach"))
-from backend import FakeSellBackend, Lead
-from engine import ApprovalRequired, BudgetExceeded, OutreachEngine
-from workflow import build_workflow, load_spec, spec_hash
+from examples.sell_outreach_agent.backend import FakeSellBackend, Lead
+from examples.sell_outreach_agent.engine import ApprovalRequired, BudgetExceeded, OutreachEngine
+from examples.sell_outreach_agent.workflow import build_workflow, load_spec, spec_hash
 
 
 def test_builder_and_json_same_hash():
@@ -52,3 +48,12 @@ def test_journal_rebuilds_audit_chain():
     chain = e.journal.rebuild()
     assert [x["kind"] for x in chain] == ["lead_saved", "drafted", "approved", "send_outcome"]
     assert chain[-1]["body"] == "Hi"
+
+
+def test_example_entry_runs_zero_key(capsys):
+    from examples.sell_outreach_agent.sell_outreach_agent import main
+
+    assert main() == 0
+    output = capsys.readouterr().out
+    assert "json_hash_matches: True" in output
+    assert "sent: 1" in output

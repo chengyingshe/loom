@@ -97,8 +97,11 @@ Examples are executable specifications, written before the framework they exerci
 - `examples/04_deep_agent_task.py` — completed P1 deep-agent harness preset with deterministic planning and filesystem memory.
 - `examples/05_mcp_and_skills.py` — completed P1 MCP/Skills discovery, trust, and sandbox example.
 - `examples/06_studio_roundtrip.py` — completed Studio import, edit, export, and independent execution round trip.
-- `examples/07_sell_outreach.py` — completed human-confirmed outreach integration with suppression and idempotency checks.
+- `examples/07_sell_outreach.py` — thin entry for the human-confirmed outreach example.
 - `examples/09_harness_extensions.py` — zero-key harness mounting of MCP and Skills extensions with approval and journal evidence.
+- `examples/deep_research_agent/` — completed deep-research demo with a local knowledge fixture.
+- `examples/medical_assistant/` — completed medical-assistant demo using a local knowledge base and safety boundaries.
+- `examples/sell_outreach_agent/` — complete governed outreach agent with fake backend, approval gate, and idempotent send.
 
 ### Enabling MCP and Skills in harnesses
 

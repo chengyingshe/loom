@@ -18,7 +18,7 @@ from urllib.request import Request, urlopen
 
 try:
     from .backend import Lead, OutreachDraft
-except ImportError:
+except ImportError:  # direct executable entry support
     from backend import Lead, OutreachDraft
 
 
