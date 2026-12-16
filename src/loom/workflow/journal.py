@@ -13,8 +13,11 @@ class Journal:
         if output is not None:
             event["output"] = output
         return event
-    def outcome(self, activation_id: str, outputs: dict[str, Any]):
-        return self.append("node_completed", activation_id=activation_id, outputs=outputs)
+    def outcome(self, activation_id: str, outputs: dict[str, Any], inputs: dict[str, Any] | None = None):
+        event = self.append("node_completed", activation_id=activation_id, outputs=outputs)
+        if inputs is not None:
+            event["inputs"] = inputs
+        return event
     def replay_writes(self, state):
         for event in self.events:
             if event["kind"] == "pending_writes": state.apply(event["writes"])

@@ -214,3 +214,66 @@ async def test_step_past_breakpoint_does_not_loop():
     r4 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
     assert r4.status == "completed"
     assert calls == ["a", "b", "c"]
+
+
+# --- M3 rework: real journal inputs ---
+
+@pytest.mark.asyncio
+async def test_node_completed_event_contains_resolved_mapped_inputs():
+    """Runner must record resolved mapped inputs in node_completed journal events.
+
+    When a node declares inputs via ValueRef (e.g. $state, $node), the Runner
+    resolves them before execution. The resulting node_completed event must
+    carry those resolved values under an 'inputs' key so that front-end cursor
+    replay can display per-node input data without fabricating events.
+    """
+    from loom.workflow import ConstRef, StateRef, NodeRef
+
+    nodes = [
+        NodeBase(id="producer", type="agent"),
+        NodeBase(
+            id="consumer",
+            type="agent",
+            inputs={
+                "from_state": StateRef.model_validate({"$state": "x"}),
+                "literal": ConstRef.model_validate({"$const": 42}),
+                "from_node": NodeRef.model_validate({"$node": "producer"}),
+            },
+        ),
+    ]
+    edges = [EdgeSpec(source="producer", target="consumer")]
+
+    def executor(node, state, inputs):
+        if node.id == "producer":
+            return {"writes": {"x": 10}, "output": {"produced": True}}
+        return {"ok": True}
+
+    result = await Runner(spec(nodes, edges), executor=executor).run()
+    assert result.status == "completed"
+
+    # Find the node_completed event for consumer
+    consumer_events = [e for e in result.events if e.get("kind") == "node_completed" and e.get("activation_id") == "consumer"]
+    assert len(consumer_events) == 1
+    event = consumer_events[0]
+
+    # The event MUST contain resolved inputs — not fabricated ones
+    assert "inputs" in event, "node_completed event must carry resolved mapped inputs"
+    assert event["inputs"]["from_state"] == 10
+    assert event["inputs"]["literal"] == 42
+    assert event["inputs"]["from_node"] == {"produced": True}
+
+
+@pytest.mark.asyncio
+async def test_node_without_mapped_inputs_has_empty_inputs_in_journal():
+    """Nodes with no inputs mapping should still have an inputs key (empty dict)."""
+    nodes = [NodeBase(id="simple", type="agent")]
+
+    def executor(node, state, inputs):
+        return {"ok": True}
+
+    result = await Runner(spec(nodes), executor=executor).run()
+    assert result.status == "completed"
+    completed = [e for e in result.events if e.get("kind") == "node_completed" and e.get("activation_id") == "simple"]
+    assert len(completed) == 1
+    assert "inputs" in completed[0]
+    assert completed[0]["inputs"] == {}

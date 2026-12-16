@@ -181,6 +181,67 @@ describe('node inputs and outputs at cursor', () => {
   });
 });
 
+describe('cursor derivation shows different data per node (M3 rework)', () => {
+  // Events shaped like real backend output after M3 rework:
+  // node_completed events carry resolved mapped inputs.
+  const REAL_EVENTS: JournalEvent[] = [
+    { seq: 0, kind: 'node_completed', activation_id: 'fetch', outputs: { text: 'hello' }, inputs: {} },
+    { seq: 1, kind: 'node_completed', activation_id: 'transform', outputs: { result: 'HELLO' }, inputs: { raw: 'hello', mode: 'upper' } },
+    { seq: 2, kind: 'node_completed', activation_id: 'publish', outputs: { url: '/out' }, inputs: { content: 'HELLO', target: 'web' } },
+  ];
+
+  it('shows different inputs at different cursor positions', () => {
+    let state = createDebugState(REAL_EVENTS);
+    // Cursor at fetch: no mapped inputs
+    state = stepForward(state);
+    expect(nodeInputsAtCursor(state)).toEqual({});
+
+    // Cursor at transform: has mapped inputs from fetch output
+    state = stepForward(state);
+    expect(nodeInputsAtCursor(state)).toEqual({ raw: 'hello', mode: 'upper' });
+
+    // Cursor at publish: different mapped inputs
+    state = stepForward(state);
+    expect(nodeInputsAtCursor(state)).toEqual({ content: 'HELLO', target: 'web' });
+  });
+
+  it('shows different outputs at different cursor positions', () => {
+    let state = createDebugState(REAL_EVENTS);
+    state = stepForward(state);
+    expect(nodeOutputsAtCursor(state)).toEqual({ text: 'hello' });
+
+    state = stepForward(state);
+    expect(nodeOutputsAtCursor(state)).toEqual({ result: 'HELLO' });
+
+    state = stepForward(state);
+    expect(nodeOutputsAtCursor(state)).toEqual({ url: '/out' });
+  });
+
+  it('stepping backward restores previous node data', () => {
+    let state = createDebugState(REAL_EVENTS);
+    // Advance to transform
+    state = stepForward(state); // fetch
+    state = stepForward(state); // transform
+    expect(nodeInputsAtCursor(state)).toEqual({ raw: 'hello', mode: 'upper' });
+    expect(nodeOutputsAtCursor(state)).toEqual({ result: 'HELLO' });
+
+    // Step back to fetch
+    state = stepBackward(state);
+    expect(nodeInputsAtCursor(state)).toEqual({});
+    expect(nodeOutputsAtCursor(state)).toEqual({ text: 'hello' });
+  });
+
+  it('handles backward-compatible events without inputs field', () => {
+    // Old journal events may lack the inputs key; cursor should still work
+    const legacyEvents: JournalEvent[] = [
+      { seq: 0, kind: 'node_completed', activation_id: 'old-node', outputs: { ok: true } },
+    ];
+    const state = { ...createDebugState(legacyEvents), cursor: 0 };
+    expect(nodeOutputsAtCursor(state)).toEqual({ ok: true });
+    expect(nodeInputsAtCursor(state)).toEqual({});
+  });
+});
+
 describe('debug state integrates with existing journalRows/nodeStatuses', () => {
   it('cursor-scoped events produce correct partial node statuses', () => {
     let state = createDebugState(SAMPLE_EVENTS);

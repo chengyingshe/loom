@@ -93,6 +93,9 @@ class Runner:
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
                     ledger.reserve({"steps": 1}, node.id)
+                    # Resolve mapped inputs before execution so they can be
+                    # recorded in the journal for front-end cursor replay.
+                    mapped_inputs = {key: resolve_ref(ref, state=state.snapshot(), inputs=inputs or {}, outputs=outcomes or {}) for key, ref in node.inputs.items()}
                     try:
                         operation = self._execute(node, state, inputs or {}, fn, outcomes)
                         value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
@@ -125,7 +128,7 @@ class Runner:
                             continue
                         value = value.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})
                     if isinstance(value, dict) and value.get("terminal"):
-                        journal.outcome(node.id, value)
+                        journal.outcome(node.id, value, inputs=mapped_inputs)
                         outcomes[node.id] = value
                         cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
@@ -136,7 +139,7 @@ class Runner:
                     if writes:
                         journal.pending(node.id, writes, output)
                         state.apply(writes, allowed=set(node.writes) if node.writes else None)
-                    journal.outcome(node.id, output)
+                    journal.outcome(node.id, output, inputs=mapped_inputs)
                     outcomes[node.id] = output
                     ledger.settle({"steps": 1}, node.id)
                     activations_this_run += 1
