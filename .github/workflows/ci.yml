@@ -42,5 +42,5 @@ jobs:
           import tomllib
           with open('pyproject.toml', 'rb') as f:
               project = tomllib.load(f)['project']
-          assert set(project['dependencies']) == {'pydantic>=2.5', 'ddgs>=9.0'}
+          assert set(project['dependencies']) == {'pydantic>=2.5', 'ddgs>=9.0', 'openai>=1.30'}
           PY

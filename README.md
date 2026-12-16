@@ -19,7 +19,7 @@ The hard part of production agents is not one model call, but everything around 
 - **Replayable:** the journal records every nondeterministic event (model outputs, tool results, human decisions, clock, IDs); replay is byte-for-byte consistent and usable in CI and evals.
 - **Gated:** code-enforced Policy returns Allow / Deny / RequireApproval. Approval shows validated arguments — what you approve is exactly what executes. Prompts are never the security boundary.
 - **Budgeted:** hard limits on steps, tokens, cost, wall time, and per-tool calls, declared by the caller. Overruns terminate structurally and can resume; there is no hidden small cap in the kernel.
-- **Minimal core, layered growth:** Core stays under 3,000 lines with a single runtime dependency (Pydantic). Workflow orchestration, harness presets, MCP/Skills, and the visual Studio are layers on top, never inside the loop.
+- **Minimal core, layered growth:** Core stays under 3,000 lines with small runtime dependencies (Pydantic, DDGS, and the official OpenAI SDK). Workflow orchestration, harness presets, MCP/Skills, and the visual Studio are layers on top, never inside the loop.
 - **One IR, three entrances:** code Builder, visual canvas, and presets all produce the same WorkflowSpec; layout never affects the semantic hash, so workflows live in git and CI like code.
 
 ## Architecture

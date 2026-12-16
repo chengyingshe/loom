@@ -13,7 +13,7 @@
 
 ## 架构红线（CI 强制）
 
-- `src/loom/core` 总行数 < 3000；运行时依赖只能是 `pydantic>=2.5` + `ddgs>=9.0`。
+- `src/loom/core` 总行数 < 3000；运行时依赖只能是 `pydantic>=2.5`、`ddgs>=9.0` + `openai>=1.30`。
 - Core 不 import extensions；RSI 是可选 extension，默认关闭、可删除，
   候选晋升必须人工审批，绝不自动晋升/自动部署。
 - 凭据永不进入 spec/state/journal/代码/日志/提交。

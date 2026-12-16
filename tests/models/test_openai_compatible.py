@@ -53,3 +53,32 @@ def test_tool_history_rebuilt_with_call_ids():
     assert assistant["tool_calls"][0]["id"] == "call_abc"
     tool_msg = next(m for m in second if m.get("role") == "tool")
     assert tool_msg["tool_call_id"] == "call_abc" and tool_msg["name"] == "read_tool"
+
+
+def test_sdk_client_handles_text_tool_calls_and_usage():
+    class Completions:
+        async def create(self, **kwargs):
+            assert kwargs["tools"][0]["function"].keys() == {"name", "description", "parameters"}
+            return {"choices": [{"message": {"content": "done"}}],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 2}}
+
+    class Client:
+        chat = type("Chat", (), {"completions": Completions()})()
+
+    @tool(side_effect="read")
+    async def lookup(value: str) -> str:
+        """Look up a value."""
+        return value
+
+    model = OpenAICompatibleModel(base_url="https://x/v1", api_key="k", model="m", client=Client())
+    request = __import__("loom.core.model", fromlist=["ModelRequest"]).ModelRequest(
+        [{"role": "user", "content": "hi"}],
+        [{"name": "lookup", "description": "Look up", "parameters": {"type": "object"}}],
+    )
+    events = asyncio.run(_collect(model.complete(request)))
+    assert events[0].kind == "text" and events[0].text == "done"
+    assert events[0].input_tokens == 4 and events[0].output_tokens == 2
+
+
+async def _collect(iterator):
+    return [event async for event in iterator]
