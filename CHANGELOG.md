@@ -2,7 +2,25 @@
 
 All notable changes to LOOM are documented here.
 
-## Unreleased
+## 0.0.7 — 2026-12-16
+- Add MCP/Skills extensions: MCP client (stdio/HTTP) and approval-gated server,
+  three-tier skill trust with hash pinning, and harness mounting via
+  `extensions=` on all presets (example 09).
+- Studio phase 2: structured parameter forms with JSON round-trip, template
+  library, single-step/breakpoint debugging with a journal cursor carrying
+  node inputs, auto-layout, minimap, and undo/redo.
+- Examples run on a real LLM API when a key is configured
+  (`LOOM_MODEL_API_KEY`/`OPENAI_API_KEY`, optional base URL/model) and fall
+  back to deterministic ScriptedModel otherwise; `LOOM_REAL_MODEL=0/1`
+  forces the mode. CI runs every numbered example zero-key.
+- Replace the hand-written urllib OpenAI-compatible adapter with the official
+  `openai` SDK (`AsyncOpenAI`); runtime dependencies are now pydantic, ddgs,
+  and openai.
+- Move sell outreach into `examples/sell_outreach_agent/` as a complete
+  application (targeted-source product/KOL research report with a
+  draft-then-confirm tail, fake backend by default).
+- Add `AGENTS.md` project memory: new examples/features must sync CI, README,
+  and the docs-site tutorials.
 
 - Add governed `react_agent`, `plan_execute_agent`, `reflexion_agent`, and
   `debate_agent` harness presets with shared journal/approval/budget semantics.
