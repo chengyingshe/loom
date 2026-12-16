@@ -84,7 +84,7 @@ result = await agent.run("查一下 LOOM 框架的设计要点")
 Examples 是可执行规格，先于框架实现编写：
 
 - `examples/01_hello_agent.py` — 极小核心、Tool 契约、预算终止。
-- `examples/02_approval_agent.py` — 写工具审批：停驻、批准、续跑；拒绝后改道。
+- `examples/02_approval_agent.py` — 确定性的写工具审批：停驻、批准、续跑；拒绝后改道。
 - `examples/03_research_workflow.py` — Builder 编排：并行汇聚、gate 重试、人工确认；JSON spec 同 hash。
 
 ## 文档
