@@ -1,0 +1,63 @@
+{
+  "spec_version": 1,
+  "name": "data-pipeline",
+  "description": "Extract data, transform in parallel branches, validate with a gate, then load results.",
+  "entry": "extract",
+  "inputs": {},
+  "state": {
+    "raw": { "type": "object" },
+    "transformed": { "type": "object" },
+    "loaded": { "type": "boolean" }
+  },
+  "nodes": [
+    {
+      "id": "extract",
+      "type": "rule",
+      "writes": ["raw"],
+      "config": { "expr": "True" }
+    },
+    {
+      "id": "fan-out",
+      "type": "parallel",
+      "config": { "join": "all" }
+    },
+    {
+      "id": "clean",
+      "type": "rule",
+      "config": { "expr": "True" }
+    },
+    {
+      "id": "enrich",
+      "type": "rule",
+      "config": { "expr": "True" }
+    },
+    {
+      "id": "fan-in",
+      "type": "parallel",
+      "config": { "join": "all" }
+    },
+    {
+      "id": "validate",
+      "type": "gate",
+      "config": {
+        "checks": [{ "kind": "expr", "expr": "True" }],
+        "on_fail": "fail"
+      }
+    },
+    {
+      "id": "load",
+      "type": "rule",
+      "writes": ["loaded"],
+      "config": { "expr": "True" }
+    }
+  ],
+  "edges": [
+    { "source": "extract", "target": "fan-out" },
+    { "source": "fan-out", "target": "clean" },
+    { "source": "fan-out", "target": "enrich" },
+    { "source": "clean", "target": "fan-in" },
+    { "source": "enrich", "target": "fan-in" },
+    { "source": "fan-in", "target": "validate" },
+    { "source": "validate", "target": "load" }
+  ]
+}

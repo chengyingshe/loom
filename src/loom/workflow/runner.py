@@ -46,7 +46,9 @@ class Runner:
             for name, kind in (("scripted", "llm"), ("research", "agent"), ("__deterministic__", "agent"), ("search", "tool"), ("fetch", "tool"), ("publish", "tool")):
                 self.registry.register(name, kind=kind, value=lambda state, inputs, node: {})
 
-    async def run(self, inputs=None, run_id="run", *, executor=None):
+    async def run(self, inputs=None, run_id="run", *, executor=None,
+                  stop_after: int | None = None, stop_nodes: set[str] | None = None,
+                  skip_breakpoint_once: str | None = None):
         cp = checkpoint_store(self.store)
         snap = cp.load(run_id) or {}
         if snap.get("canonical_hash") and snap["canonical_hash"] != spec_hash(self.spec):
@@ -73,16 +75,27 @@ class Runner:
         for edge in self.spec.edges:
             if edge.kind != "retry": incoming.setdefault(edge.target, []).append(edge)
         fn = executor or self.executor
+        activations_this_run = 0
         try:
             while len(done) < len(nodes):
                 ready = [n for n in self.spec.nodes if n.id not in done and self._ready(n, incoming[n.id], done, outcomes, state, inputs or {})]
                 if not ready:
                     return self._result("failed", state, run_id, journal, "no ready nodes", outcomes)
                 node = min(ready, key=lambda x: x.id)
+                # Breakpoint check: pause BEFORE executing a stop_nodes target.
+                # skip_breakpoint_once suppresses the check for one specific node
+                # so that /step can advance past a breakpoint without looping.
+                if stop_nodes and node.id in stop_nodes and node.id != skip_breakpoint_once:
+                    journal.append("breakpoint_hit", node_id=node.id)
+                    cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                    return self._result("breakpoint", state, run_id, journal, f"breakpoint:{node.id}", outcomes)
                 if node.when and not self._condition(node.when, state, inputs or {}, node):
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
                     ledger.reserve({"steps": 1}, node.id)
+                    # Resolve mapped inputs before execution so they can be
+                    # recorded in the journal for front-end cursor replay.
+                    mapped_inputs = {key: resolve_ref(ref, state=state.snapshot(), inputs=inputs or {}, outputs=outcomes or {}) for key, ref in node.inputs.items()}
                     try:
                         operation = self._execute(node, state, inputs or {}, fn, outcomes)
                         value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
@@ -115,7 +128,7 @@ class Runner:
                             continue
                         value = value.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})
                     if isinstance(value, dict) and value.get("terminal"):
-                        journal.outcome(node.id, value)
+                        journal.outcome(node.id, value, inputs=mapped_inputs)
                         outcomes[node.id] = value
                         cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
@@ -126,11 +139,16 @@ class Runner:
                     if writes:
                         journal.pending(node.id, writes, output)
                         state.apply(writes, allowed=set(node.writes) if node.writes else None)
-                    journal.outcome(node.id, output)
+                    journal.outcome(node.id, output, inputs=mapped_inputs)
                     outcomes[node.id] = output
                     ledger.settle({"steps": 1}, node.id)
+                    activations_this_run += 1
                 done.add(node.id)
                 cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                # Step limit check: pause AFTER executing stop_after activations.
+                # Checkpoint was already saved on the line above (done.add + cp.save).
+                if stop_after is not None and activations_this_run >= stop_after and len(done) < len(nodes):
+                    return self._result("stepped", state, run_id, journal, f"step_limit:{activations_this_run}", outcomes)
         except BudgetExceeded as exc:
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)
         return self._result("completed", state, run_id, journal, None, outcomes)

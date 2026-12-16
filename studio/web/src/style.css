@@ -13,7 +13,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .palette, .panel { padding: 16px; overflow: auto; border-right: 1px solid #dbe2ea; }
 .panel { border-left: 1px solid #dbe2ea; border-right: 0; }
 .palette button { display: block; width: 100%; text-align: left; margin: 7px 0; }
-.canvas { min-width: 0; min-height: 0; background: #f7f9fc; }
+.canvas { min-width: 0; min-height: 0; background: #f7f9fc; position: relative; }
+.canvas-actions { position: absolute; top: 10px; left: 10px; display: flex; gap: 6px; z-index: 5; }
+.canvas-actions button { font-size: 12px; padding: 5px 10px; background: white; border: 1px solid #c7d0dc; border-radius: 4px; box-shadow: 0 1px 3px rgb(15 23 42 / 10%); }
+.canvas-actions button:hover { background: #eef5ff; }
+.canvas-actions button:disabled { opacity: 0.4; cursor: not-allowed; }
 label { display: block; font-weight: 600; margin: 13px 0 5px; }
 input, select, textarea { display: block; width: 100%; margin-top: 5px; padding: 7px; border: 1px solid #c7d0dc; border-radius: 4px; font: inherit; }
 textarea { min-height: 150px; font-family: monospace; }
@@ -56,3 +60,40 @@ form button { margin-top: 8px; margin-right: 8px; }
 .approval-item { display: grid; gap: 6px; margin-bottom: 10px; }
 .approval-item span { font-size: 12px; color: #536274; }
 .approval-item button { margin-right: 6px; }
+
+.palette hr { border: 0; border-top: 1px solid #dbe2ea; margin: 14px 0; }
+
+.config-field { margin-top: 10px; }
+.config-field label { margin: 0 0 3px; font-size: 12px; }
+.config-field input, .config-field select, .config-field textarea { font-size: 12px; padding: 5px; min-height: auto; }
+.config-field textarea { min-height: 56px; }
+
+/* Debug controls */
+.debug-controls { display: flex; align-items: center; gap: 8px; margin: 10px 0; padding: 8px; background: #f1f5f9; border-radius: 6px; }
+.debug-controls button { flex: 0 0 auto; font-size: 12px; padding: 4px 10px; }
+.debug-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+.debug-cursor { flex: 1; text-align: center; font-size: 12px; font-weight: 600; color: #334155; }
+.debug-paused { color: #d97706; }
+.debug-resume { background: #dcfce7; border-color: #86efac; color: #166534; }
+.debug-resume:hover { background: #bbf7d0; }
+
+.breakpoint-toggle { border: none; background: transparent; color: #cbd5e1; font-size: 14px; padding: 0 4px; cursor: pointer; line-height: 1; }
+.breakpoint-toggle.active { color: #dc2626; }
+.breakpoint-toggle:hover { color: #ef4444; }
+.journal-row.has-breakpoint { border-left: 3px solid #dc2626; }
+
+/* Range slider for cursor position */
+.debug-range { flex: 1; min-width: 60px; margin: 0 4px; accent-color: #2563eb; cursor: pointer; }
+
+/* Properties panel breakpoint toggle */
+.breakpoint-panel { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dbe2ea; }
+.breakpoint-label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; cursor: pointer; margin: 0; }
+.breakpoint-label input[type="checkbox"] { width: auto; margin: 0; }
+.breakpoint-indicator { color: #cbd5e1; font-size: 14px; line-height: 1; }
+.breakpoint-label input[type="checkbox"]:checked ~ .breakpoint-indicator { color: #dc2626; }
+
+.debug-io { margin-top: 12px; border: 1px solid #dbe2ea; border-radius: 6px; padding: 8px; }
+.debug-io summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.debug-io-section { margin-top: 8px; }
+.debug-io-section h4 { margin: 4px 0 2px; font-size: 11px; text-transform: uppercase; color: #536274; letter-spacing: 0.04em; }
+.debug-io-section pre { font-size: 11px; background: #f8fafc; padding: 6px; border-radius: 4px; margin: 0; max-height: 120px; overflow: auto; }

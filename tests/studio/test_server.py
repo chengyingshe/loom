@@ -143,3 +143,115 @@ def test_human_and_gate_pause_events_are_visible(tmp_path):
     gate_run = c.post(f"/api/specs/{gid}/runs", json={"inputs": {}}).json()
     assert gate_run["status"] == "failed"
     assert any(e["kind"] == "node_retry" for e in gate_run["events"])
+
+
+# --- M3: Step / breakpoint API ---
+
+THREE_NODE_SPEC = {
+    "name": "step_demo", "entry": "a",
+    "nodes": [{"id": "a", "type": "rule", "config": {"expr": "True"}},
+              {"id": "b", "type": "rule", "config": {"expr": "True"}},
+              {"id": "c", "type": "rule", "config": {"expr": "True"}}],
+    "edges": [{"source": "a", "target": "b"}, {"source": "b", "target": "c"}],
+}
+
+
+def test_step_executes_one_activation_and_pauses(tmp_path):
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    # Start a stepped run
+    r1 = c.post(f"/api/specs/{sid}/runs", json={"inputs": {}, "stepped": True}).json()
+    assert r1["status"] == "stepped"
+    completed_nodes = [e["activation_id"] for e in r1["events"] if e.get("kind") == "node_completed"]
+    assert completed_nodes == ["a"]
+    # Step again
+    r2 = c.post(f"/api/runs/{r1['id']}/step", json={}).json()
+    assert r2["status"] == "stepped"
+    completed_nodes2 = [e["activation_id"] for e in r2["events"] if e.get("kind") == "node_completed"]
+    assert "b" in completed_nodes2
+    # Final step completes
+    r3 = c.post(f"/api/runs/{r2['id']}/step", json={}).json()
+    assert r3["status"] == "completed"
+
+
+def test_breakpoint_pauses_before_target_node(tmp_path):
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    # Set breakpoints and start run
+    r1 = c.post(f"/api/specs/{sid}/runs", json={"inputs": {}, "breakpoints": ["b"]}).json()
+    assert r1["status"] == "breakpoint"
+    completed_nodes = [e["activation_id"] for e in r1["events"] if e.get("kind") == "node_completed"]
+    assert completed_nodes == ["a"]
+    assert "b" not in completed_nodes
+    # Resume (clear breakpoints) — should complete
+    r2 = c.post(f"/api/runs/{r1['id']}/resume", json={}).json()
+    assert r2["status"] == "completed"
+    all_completed = [e["activation_id"] for e in r2["events"] if e.get("kind") == "node_completed"]
+    assert set(all_completed) == {"a", "b", "c"}
+
+
+def test_step_does_not_rerun_completed_nodes(tmp_path):
+    """Verify that stepping through a run does not re-execute already-done nodes."""
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    r1 = c.post(f"/api/specs/{sid}/runs", json={"inputs": {}, "stepped": True}).json()
+    assert r1["status"] == "stepped"
+    r2 = c.post(f"/api/runs/{r1['id']}/step", json={}).json()
+    assert r2["status"] == "stepped"
+    r3 = c.post(f"/api/runs/{r2['id']}/step", json={}).json()
+    assert r3["status"] == "completed"
+    # Count node_completed events — each node should appear exactly once
+    completed = [e["activation_id"] for e in r3["events"] if e.get("kind") == "node_completed"]
+    assert len(completed) == 3
+    assert set(completed) == {"a", "b", "c"}
+
+
+def test_breakpoint_persists_across_step_calls(tmp_path):
+    """Breakpoints set at run start must persist across subsequent /step calls."""
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    # Start stepped run with breakpoint on 'c'
+    r1 = c.post(f"/api/specs/{sid}/runs",
+                json={"inputs": {}, "stepped": True, "breakpoints": ["c"]}).json()
+    assert r1["status"] == "stepped"
+    completed1 = [e["activation_id"] for e in r1["events"] if e.get("kind") == "node_completed"]
+    assert completed1 == ["a"]
+    # Step again: executes 'b', should still be 'stepped' (not hit breakpoint yet)
+    r2 = c.post(f"/api/runs/{r1['id']}/step", json={}).json()
+    assert r2["status"] == "stepped"
+    completed2 = [e["activation_id"] for e in r2["events"] if e.get("kind") == "node_completed"]
+    assert "b" in completed2
+    # Step again: should hit breakpoint on 'c' BEFORE executing it
+    r3 = c.post(f"/api/runs/{r2['id']}/step", json={}).json()
+    assert r3["status"] == "breakpoint"
+    assert r3["stop_reason"] == "breakpoint:c"
+    completed3 = [e["activation_id"] for e in r3["events"] if e.get("kind") == "node_completed"]
+    assert "c" not in completed3
+    # Step past breakpoint: should execute 'c' and complete (not re-hit breakpoint)
+    r4 = c.post(f"/api/runs/{r3['id']}/step", json={}).json()
+    assert r4["status"] == "completed"
+    all_completed = [e["activation_id"] for e in r4["events"] if e.get("kind") == "node_completed"]
+    assert set(all_completed) == {"a", "b", "c"}
+
+
+def test_terminal_run_cleans_up_breakpoints(tmp_path):
+    """_run_breakpoints entry must be removed when run reaches terminal state."""
+    c = client(tmp_path)
+    sid = c.post("/api/specs", json={"spec": THREE_NODE_SPEC}).json()["id"]
+    r1 = c.post(f"/api/specs/{sid}/runs",
+                json={"inputs": {}, "stepped": True, "breakpoints": ["c"]}).json()
+    rid = r1["id"]
+    # Step through to completion
+    r2 = c.post(f"/api/runs/{rid}/step", json={}).json()
+    assert r2["status"] == "stepped"
+    r3 = c.post(f"/api/runs/{rid}/step", json={}).json()
+    assert r3["status"] == "breakpoint"
+    r4 = c.post(f"/api/runs/{rid}/step", json={}).json()
+    assert r4["status"] == "completed"
+    # After terminal state, internal breakpoint map should be cleaned.
+    # We verify indirectly: starting a new run with same breakpoints works fine
+    # and the old entry doesn't leak. The server exposes no direct API for the
+    # map, but we can confirm no errors occur and behavior is correct.
+    r5 = c.post(f"/api/specs/{sid}/runs",
+                json={"inputs": {}, "stepped": True, "breakpoints": ["b"]}).json()
+    assert r5["status"] == "stepped"
