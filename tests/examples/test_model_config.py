@@ -10,6 +10,7 @@ def test_default_is_scripted_without_credentials(monkeypatch):
     monkeypatch.delenv("LOOM_REAL_MODEL", raising=False)
     monkeypatch.delenv("LOOM_MODEL_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("LOOM_API_KEY", "")
     assert not real_model_enabled()
     assert type(make_model([])).__name__ == "ScriptedModel"
 
@@ -29,6 +30,7 @@ def test_blank_mode_and_whitespace_key_are_scripted(monkeypatch):
     monkeypatch.setenv("LOOM_REAL_MODEL", "")
     monkeypatch.setenv("LOOM_MODEL_API_KEY", "   ")
     monkeypatch.setenv("OPENAI_API_KEY", "")
+    monkeypatch.setenv("LOOM_API_KEY", "")
     assert type(make_model([])).__name__ == "ScriptedModel"
 
 
@@ -42,6 +44,7 @@ def test_one_requires_key(monkeypatch):
     monkeypatch.setenv("LOOM_REAL_MODEL", "1")
     monkeypatch.delenv("LOOM_MODEL_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("LOOM_API_KEY", "")
     with pytest.raises(RuntimeError, match="requires"):
         make_model([])
 

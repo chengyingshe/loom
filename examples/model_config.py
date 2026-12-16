@@ -9,13 +9,35 @@ from urllib.parse import urlsplit
 from loom import ScriptedModel
 
 
-def _configured_key() -> str | None:
-    """Return the first non-blank configured key, without exposing it."""
-    for name in ("LOOM_MODEL_API_KEY", "OPENAI_API_KEY"):
+def _load_dotenv() -> None:
+    """Load simple KEY=VALUE entries without exposing values in logs."""
+    path = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
+    try:
+        with open(path, encoding="utf-8") as env_file:
+            for raw_line in env_file:
+                line = raw_line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                name, value = line.split("=", 1)
+                name = name.strip()
+                if name and name not in os.environ:
+                    os.environ[name] = value.strip().strip("'\"")
+    except FileNotFoundError:
+        pass
+
+
+def _configured_value(*names: str) -> str | None:
+    _load_dotenv()
+    for name in names:
         value = os.environ.get(name, "").strip()
         if value:
             return value
     return None
+
+
+def _configured_key() -> str | None:
+    """Return the first non-blank configured key, without exposing it."""
+    return _configured_value("LOOM_MODEL_API_KEY", "LOOM_API_KEY", "OPENAI_API_KEY")
 
 
 def real_model_enabled() -> bool:
@@ -33,10 +55,10 @@ def make_model(scripted_events: Iterable[Any], *, model_name: str | None = None,
     """Build the configured provider model or a deterministic scripted model."""
     if real_model_enabled():
         from loom.models import OpenAICompatibleModel
-        return OpenAICompatibleModel.from_env() if model_name is None and base_url is None else OpenAICompatibleModel(
-            base_url=base_url or os.environ.get("LOOM_MODEL_BASE_URL", "https://api.openai.com/v1"),
+        return OpenAICompatibleModel(
+            base_url=base_url or _configured_value("LOOM_MODEL_BASE_URL", "LOOM_BASE_URL") or "https://api.openai.com/v1",
             api_key=_configured_key(),
-            model=model_name or os.environ.get("LOOM_MODEL", "gpt-4o-mini"),
+            model=model_name or _configured_value("LOOM_MODEL") or "gpt-4o-mini",
         )
     return ScriptedModel(list(scripted_events))
 

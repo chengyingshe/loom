@@ -14,7 +14,8 @@ def test_search_result_parsing(monkeypatch):
     assert result == [SearchResult("Title", "https://example.test", "Summary")]
 
 
-def test_report_citations_are_numbered_and_complete():
+def test_report_citations_are_numbered_and_complete(monkeypatch):
+    monkeypatch.setenv("LOOM_REAL_MODEL", "0")
     async def run():
         class Searcher:
             def search(self, query):

@@ -46,9 +46,9 @@ def test_rsi_adapter_reports_invalid_json():
 
 
 def test_rsi_model_selection_is_scripted_without_keys(monkeypatch):
+    monkeypatch.setenv("LOOM_REAL_MODEL", "0")
     monkeypatch.delenv("LOOM_MODEL_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("LOOM_REAL_MODEL", raising=False)
 
     model = build_rsi_model([])
 

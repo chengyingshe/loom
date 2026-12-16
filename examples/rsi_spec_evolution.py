@@ -21,7 +21,6 @@ from loom.extensions.rsi.proposer import (
 from loom.extensions.rsi.selector import Fitness, select_parents
 from loom.extensions.rsi.suites import BuiltinSuiteV0
 from loom.extensions.rsi.suites.builtin import scripted_baseline_output
-from loom.models import OpenAICompatibleModel
 
 
 class RSIModelAdapter:
@@ -63,7 +62,11 @@ def build_rsi_model(scripted_events: list[dict[str, Any]], **scripted_options: A
         from model_config import real_model_enabled
 
     if real_model_enabled():
-        return RSIModelAdapter(OpenAICompatibleModel.from_env())
+        try:
+            from examples.model_config import make_model
+        except ModuleNotFoundError:
+            from model_config import make_model
+        return RSIModelAdapter(make_model([]))
     return ScriptedModel(scripted_events, **scripted_options)
 
 
