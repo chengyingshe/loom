@@ -14,10 +14,10 @@ Run without credentials:
 PYTHONPATH=src python examples/deep_research_agent/research.py
 ```
 
-For one controlled real run, set `LOOM_REAL_MODEL=1`. The program reads `SUB2API_KEY` and `SUB2API_BASE_URL` from `/home/ubuntu/.tryon-prod.env` in memory, uses `gpt-5.6-sol`, and never prints or writes the key:
+For one controlled real run, provide `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`) and set `LOOM_REAL_MODEL=1`. Optional `LOOM_MODEL_BASE_URL` and `LOOM_MODEL` select the compatible endpoint/model. `LOOM_REAL_MODEL=0` forces scripted mode; startup output never contains the key:
 
 ```bash
-LOOM_REAL_MODEL=1 PYTHONPATH=src python examples/deep_research_agent/research.py > examples/deep_research_agent/sample_report.md
+LOOM_MODEL_API_KEY=... LOOM_REAL_MODEL=1 PYTHONPATH=src python examples/deep_research_agent/research.py
 ```
 
 The default `ScriptedModel` keeps the structure testable with zero keys. A run can be resumed with a LOOM checkpoint store, and its journal can be passed to `Runner.replay` for deterministic state reconstruction. The demo intentionally treats web content as untrusted evidence: it is never executed, and search/fetch are read-only tools.

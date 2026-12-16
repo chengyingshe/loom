@@ -11,7 +11,11 @@ import asyncio
 import json
 from pathlib import Path
 
-from loom import Budget, ScriptedModel
+try:
+    from examples.model_config import make_model
+except ModuleNotFoundError:
+    from model_config import make_model
+from loom import Budget
 from loom.workflow import Workflow, agent, fetch, gate, human, join, llm, parallel, publish, search
 
 SPEC_PATH = Path(__file__).with_name("03_research_workflow.json")
@@ -49,7 +53,7 @@ async def main() -> None:
     print("spec_hash:", workflow.spec_hash)
     print("json_matches_fixture:", json.loads(spec_json()) == json.loads(SPEC_PATH.read_text()))
     result = await workflow.run(
-        {"topic": "LOOM agent runtime"}, model=ScriptedModel([]), checkpoint_store="file"
+        {"topic": "LOOM agent runtime"}, model=make_model([]), checkpoint_store="file"
     )
     print(result.status, result.journal_ref)
 

@@ -50,6 +50,10 @@ uv run python examples/01_hello_agent.py   # zero-key, deterministic ScriptedMod
 uv run --extra dev pytest -x -q
 ```
 
+### Example model environment
+
+Examples use `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`) for an OpenAI-compatible model. Optional `LOOM_MODEL_BASE_URL` and `LOOM_MODEL` select the endpoint and model. Without a key, examples use deterministic `ScriptedModel`; `LOOM_REAL_MODEL=0` forces that mode even when a key exists, while `LOOM_REAL_MODEL=1` requires a key. Any other value is an error. Startup mode lines show only `model@host` (or `scripted/none`), never credentials. Examples 05 and 06 do not use an LLM; example 06 also forces scripted behavior in subprocess demonstrations.
+
 The smallest agent:
 
 ```python

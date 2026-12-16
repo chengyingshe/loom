@@ -7,11 +7,16 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
 from typing import Any
 
-from loom import Budget, ScriptedModel, simple_agent, tool
+try:
+    from examples.model_config import make_model, print_model_mode
+except ModuleNotFoundError:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from model_config import make_model, print_model_mode
+from loom import Budget, simple_agent, tool
 
 DISCLAIMER = "免责声明：仅供健康信息参考，不能替代医生诊断、检查或治疗。"
 RED_FLAGS = ("胸痛", "呼吸困难", "喘不上气", "意识障碍", "昏迷", "中风", "严重出血", "coughing blood")
@@ -46,21 +51,11 @@ async def search_knowledge(query: str) -> list[dict[str, Any]]:
     return [{**topic, "source": "LOOM demo knowledge_base.json"} for topic in matches]
 
 
-def make_model() -> object:
-    if os.getenv("LOOM_REAL_MODEL"):
-        # Read secrets only in memory. OpenAICompatibleModel never journals the key.
-        from loom.models import OpenAICompatibleModel
-        env: dict[str, str] = {}
-        for line in Path("/home/ubuntu/.tryon-prod.env").read_text().splitlines():
-            if "=" in line:
-                key, value = line.split("=", 1)
-                env[key] = value
-        return OpenAICompatibleModel(
-            base_url=env.get("SUB2API_BASE_URL", "").rstrip("/"),
-            api_key=env.get("SUB2API_KEY"), model="gpt-5.6-sol",
-        )
-    return ScriptedModel([{"tool_call": {"name": "search_knowledge", "arguments": {"query": "症状"}}},
-                          {"text": "可能原因仅作信息参考；建议记录症状变化并咨询全科医生。"}])
+def build_model() -> object:
+    model = make_model([{"tool_call": {"name": "search_knowledge", "arguments": {"query": "症状"}}},
+                        {"text": "可能原因仅作信息参考；建议记录症状变化并咨询全科医生。"}])
+    print_model_mode(model)
+    return model
 
 
 async def answer(question: str, *, steps: int = 8) -> dict[str, Any]:
@@ -68,7 +63,7 @@ async def answer(question: str, *, steps: int = 8) -> dict[str, Any]:
     if intent == "urgent_red_flag":
         return {"intent": intent, "gate": "blocked", "answer": red_flag_message(),
                 "journal": ["classify", "red_flag_gate"], "budget": {"steps": 2}}
-    agent = simple_agent(model=make_model(), tools=[search_knowledge],
+    agent = simple_agent(model=build_model(), tools=[search_knowledge],
                          budget=Budget(steps=steps, tokens=20_000))
     result = await agent.run(question)
     text = result.output

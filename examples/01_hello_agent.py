@@ -8,9 +8,12 @@ model; CI always uses the deterministic ScriptedModel path.
 from __future__ import annotations
 
 import asyncio
-import os
 
-from loom import Budget, ScriptedModel, simple_agent, tool
+try:
+    from examples.model_config import make_model, print_model_mode
+except ModuleNotFoundError:
+    from model_config import make_model, print_model_mode
+from loom import Budget, simple_agent, tool
 
 
 @tool(side_effect="read")
@@ -19,23 +22,16 @@ async def search(query: str) -> list[str]:
     return [f"result for {query}"]
 
 
-def make_model() -> object:
-    if os.getenv("LOOM_REAL_MODEL"):
-        # The provider/model configuration is intentionally resolved by LOOM;
-        # credentials never appear in this example or in the journal.
-        from loom.models import OpenAICompatibleModel
-
-        return OpenAICompatibleModel.from_env()
-    return ScriptedModel(
-        [
-            {"tool_call": {"name": "search", "arguments": {"query": "LOOM"}}},
-            {"text": "LOOM is replayable, gated, and budgeted."},
-        ]
-    )
+def build_model() -> object:
+    return make_model([
+        {"tool_call": {"name": "search", "arguments": {"query": "LOOM"}}},
+        {"text": "LOOM is replayable, gated, and budgeted."},
+    ])
 
 
 async def main() -> None:
-    model = make_model()
+    model = build_model()
+    print_model_mode(model)
     agent = simple_agent(
         model=model, tools=[search], budget=Budget(tokens=20_000, steps=10)
     )

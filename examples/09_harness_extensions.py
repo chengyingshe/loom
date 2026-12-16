@@ -6,7 +6,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-from loom import Budget, ScriptedModel
+try:
+    from examples.model_config import make_model
+except ModuleNotFoundError:
+    from model_config import make_model
+from loom import Budget
 from loom.extensions import MCPClient, SkillLoader, extension_to_tool
 from loom.harness import simple_agent
 
@@ -22,7 +26,7 @@ async def main() -> None:
             skill_path.write_text("---\nname: demo\ndescription: local demo\n---\nbody is disclosed on call\n")
             skill = SkillLoader().load(skill_path)
             skill_tool = extension_to_tool(skill)
-            agent = simple_agent(model=ScriptedModel([
+            agent = simple_agent(model=make_model([
                 {"tool_call": {"name": mcp_tool.name, "arguments": {"a": 2, "b": 3}}},
                 {"tool_call": {"name": skill_tool.name, "arguments": {}}}, "finished"
             ]), extensions=[*extensions, skill], budget=Budget(steps=8))
