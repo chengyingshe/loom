@@ -19,8 +19,6 @@ jobs:
       - name: Check examples compile
         run: uv run python -m compileall -q examples
       - name: Run examples (zero-key scripted mode)
-        env:
-          LOOM_REAL_MODEL: "0"
         run: |
           for f in examples/[0-9]*.py examples/rsi_spec_evolution.py; do
             echo "== "
