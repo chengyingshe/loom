@@ -24,7 +24,7 @@
 ### 里程碑 3：预算细分
 
 - [x] workflow journal 记录 reserve/settle/release/exceeded 事件。
-- [x] 子 workflow 预算 envelope 与父账本结算，支持 budget_override 续跑。
+- [x] 子 workflow 预算 envelope 与父账本结算，支持 budget_override 续跑（override 为整树重新授权上限、按父级 headroom 传导子 envelope；子分配记录持久化于父 checkpoint，结算只结增量，重复续跑账本不增长）。
 
 ### 里程碑 4：时间旅行
 
@@ -33,6 +33,7 @@
 
 ### 验证
 
-- [x] `./.venv/bin/pytest -q` — 311 passed, 5 skipped, 3 warnings。
+- [x] `pytest tests/workflow -q` — 74 passed（2026-12-16 接管收尾后，含子预算 override 续跑与 downstream 真完成 retry 回归测试）。
+- [x] `pytest -q`（合并 main 1c6c9ed 后）— 372 passed, 1 failed；唯一失败为 extensions sandbox 测试，main 基线同环境同样失败（沙箱找不到 python），与本线无关。
 - [x] `./.venv/bin/ruff check src tests` — All checks passed。
 - [x] 跳过项为现有环境/集成条件测试；未引入真实模型、网络或长 sleep 依赖。

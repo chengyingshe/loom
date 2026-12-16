@@ -226,3 +226,52 @@ async def test_file_checkpoint_round_trip(tmp_path):
     result = await Runner(spec(nodes), FileCheckpointStore(tmp_path)).run(run_id="one")
     assert result.status == "completed"
     assert (tmp_path / "one.jsonl").exists()
+
+def _child_stop_parent():
+    child = WorkflowSpec(name="child", entry="one",
+                         nodes=[NodeBase(id="one", type="agent", config={"result": {"writes": {"one": 1}}}),
+                                NodeBase(id="two", type="agent", config={"result": {"writes": {"two": 1}}})],
+                         edges=[EdgeSpec(source="one", target="two")], budget=BudgetSpec(max_steps=1))
+    return WorkflowSpec(name="parent", entry="sub",
+                        nodes=[NodeBase(id="sub", type="subworkflow", budget=BudgetSpec(max_steps=1),
+                                        config={"spec_ref": child.model_dump()})],
+                        budget=BudgetSpec(max_steps=6))
+
+@pytest.mark.asyncio
+async def test_child_budget_override_resume_completes_without_double_counting():
+    store = MemoryCheckpointStore()
+    parent = _child_stop_parent()
+    first = await Runner(parent, store).run(run_id="p")
+    assert first.status == "stopped"
+    assert first.budget["used"] == {"steps": 1}
+    # Resume without re-authorization: still stopped, ledger must not grow.
+    again = await Runner(parent, store).run(run_id="p")
+    assert again.status == "stopped"
+    assert again.budget["used"] == {"steps": 1}
+    # budget_override is a tree-wide re-authorization ceiling: it must reach
+    # the child envelope, finish the child, and settle only the delta.
+    resumed = await Runner(parent, store).run(run_id="p", budget_override=BudgetSpec(max_steps=6))
+    assert resumed.status == "completed"
+    assert resumed.outputs["sub"]["state"] == {"one": 1, "two": 1}
+    # Parent step (1) + child actual (2); nothing left reserved.
+    assert resumed.budget["used"] == {"steps": 3}
+    assert resumed.budget["reserved"] == {}
+    child_events = store.load("sub:p:sub")["events"]
+    completed = [e["activation_id"] for e in child_events if e.get("kind") == "node_completed"]
+    assert completed == ["one", "two"]
+
+@pytest.mark.asyncio
+async def test_retry_restarts_already_completed_downstream():
+    calls = []
+    nodes = [NodeBase(id="work", type="agent"), NodeBase(id="down", type="agent"),
+             NodeBase(id="gate", type="gate", config={"on_fail": "retry", "max_retries": 1})]
+    edges = [EdgeSpec(source="work", target="down"), EdgeSpec(source="down", target="gate"),
+             EdgeSpec(source="gate", target="work", kind="retry")]
+    def execute(node, state, inputs):
+        calls.append(node.id)
+        if node.id == "gate":
+            return {"retry_requested": True, "max_retries": 1} if calls.count("gate") == 1 else {"passed": True}
+        return {"writes": {node.id: calls.count(node.id)}}
+    result = await Runner(spec(nodes, edges), MemoryCheckpointStore(), execute).run(run_id="retry-down")
+    assert result.status == "completed"
+    assert calls == ["work", "down", "gate", "work", "down", "gate"]

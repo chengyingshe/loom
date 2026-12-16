@@ -48,6 +48,14 @@ class Runner:
                 self.registry.register(name, kind=kind, value=lambda state, inputs, node: {})
 
     async def run(self, inputs=None, run_id="run", *, executor=None, budget_override=None):
+        """Run or resume a workflow.
+
+        ``budget_override`` is a tree-wide re-authorization ceiling: on resume
+        it replaces this workflow's limits and is propagated to subworkflow
+        child envelopes (capped by the parent's remaining headroom), so a
+        child that stopped on budget can finish without re-running completed
+        child nodes or double-counting settled usage.
+        """
         cp = checkpoint_store(self.store)
         try:
             snap = cp.load(run_id) or {}
@@ -60,6 +68,21 @@ class Runner:
         outcomes = dict(snap.get("outcomes", {}))
         retry_counts = dict(snap.get("retry_counts", {}))
         forced_ready = set(snap.get("forced_ready", []))
+        # Child budget allocations survive checkpoints so resume settles only
+        # the delta since the last settlement and never re-reserves an
+        # envelope that is already outstanding.
+        child_allocations = {node_id: {key: dict(value) for key, value in alloc.items()}
+                             for node_id, alloc in snap.get("child_allocations", {}).items()}
+        self._child_allocations = child_allocations
+        self._budget_override = budget_override
+        self._step_reserved = False
+
+        def save(budget_snapshot):
+            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
+                             "events": journal.events, "budget": budget_snapshot,
+                             "retry_counts": retry_counts, "forced_ready": sorted(forced_ready),
+                             "child_allocations": child_allocations,
+                             "canonical_hash": spec_hash(self.spec)})
         # A retry checkpoint is taken before the forced target executes. Make
         # the recovery invariant explicit even for stores with stale snapshots.
         for forced_id in forced_ready:
@@ -94,9 +117,7 @@ class Runner:
             for forced_id in forced_ready:
                 done.discard(forced_id)
                 outcomes.pop(forced_id, None)
-            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
-                             "events": journal.events, "budget": snap.get("budget"),
-                             "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+            save(snap.get("budget"))
             if pending_review:
                 return self._result("paused", state, run_id, journal, "pending write requires review", outcomes)
         ledger = BudgetLedger.restore(snap["budget"]) if snap.get("budget") else BudgetLedger(budget_override or self.spec.budget)
@@ -130,36 +151,37 @@ class Runner:
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
                 else:
                     ledger.reserve({"steps": 1}, node.id)
+                    self._step_reserved = True
                     journal.append("budget_reserved", node_id=node.id, amount={"steps": 1})
                     try:
                         operation = self._execute(node, state, inputs or {}, fn, outcomes)
                         value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
                     except TimeoutError:
-                        ledger.release({"steps": 1}, node.id)
+                        ledger.release({"steps": 1}, node.id); self._step_reserved = False
                         journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="timeout")
                         journal.append("node_timeout", node_id=node.id)
                         value = {"error": {"code": "timeout", "node_id": node.id}, "terminal": True}
                     except asyncio.CancelledError:
-                        ledger.release({"steps": 1}, node.id)
+                        ledger.release({"steps": 1}, node.id); self._step_reserved = False
                         journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="cancelled")
                         journal.append("node_cancelled", node_id=node.id)
                         return self._result("cancelled", state, run_id, journal, "cancelled", outcomes)
                     except Exception:
-                        ledger.release({"steps": 1}, node.id)
+                        ledger.release({"steps": 1}, node.id); self._step_reserved = False
                         journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="exception")
                         raise
                     if value.get("human_pending") and not (inputs or {}).get("human_response"):
                         # A pause is not usage: release the in-flight step so
                         # resume does not double-reserve it across checkpoints.
-                        ledger.release({"steps": 1}, node.id)
+                        ledger.release({"steps": 1}, node.id); self._step_reserved = False
                         journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="human_pending")
                         journal.append("human_pending", activation_id=node.id, prompt=value.get("prompt", ""))
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                        save(ledger.snapshot())
                         return self._result("paused", state, run_id, journal, "human input required", outcomes)
                     if isinstance(value, dict) and value.get("retry_requested"):
                         attempt = retry_counts.get(node.id, 0)
                         max_retries = int(value.get("max_retries", 0))
-                        ledger.release({"steps": 1}, node.id)
+                        ledger.release({"steps": 1}, node.id); self._step_reserved = False
                         journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="retry")
                         if attempt < max_retries:
                             retry_counts[node.id] = attempt + 1
@@ -178,24 +200,24 @@ class Runner:
                                 if target in retry_targets:
                                     forced_ready.add(target)
                             journal.append("node_retry", node_id=node.id, attempt=attempt + 1)
-                            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "forced_ready": sorted(forced_ready), "canonical_hash": spec_hash(self.spec)})
+                            save(ledger.snapshot())
                             continue
                         value = value.get("fallback", {"error": {"code": "gate_failed"}, "terminal": True})
                     if isinstance(value, dict) and value.get("child_status") not in (None, "completed"):
                         child_status = value["child_status"]
+                        if self._step_reserved:
+                            ledger.release({"steps": 1}, node.id); self._step_reserved = False
+                            journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="child_" + str(child_status))
                         journal.outcome(node.id, value)
                         outcomes[node.id] = value
                         if child_status == "stopped":
                             journal.append("budget_exceeded", node_id=node.id, resource=value.get("error", "child budget"))
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
-                                         "events": journal.events, "budget": ledger.snapshot(),
-                                         "retry_counts": retry_counts, "forced_ready": sorted(forced_ready),
-                                         "canonical_hash": spec_hash(self.spec)})
+                        save(ledger.snapshot())
                         return self._result(child_status, state, run_id, journal, value.get("error", "child workflow failed"), outcomes)
                     if isinstance(value, dict) and value.get("terminal"):
                         journal.outcome(node.id, value)
                         outcomes[node.id] = value
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                        save(ledger.snapshot())
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
                     if node.type == "parallel":
                         config = node.config if isinstance(node.config, dict) else {}
@@ -219,28 +241,26 @@ class Runner:
                         # A crash after this save can recover the intent without
                         # invoking the writer again.
                         journal.pending(node.id, writes, output)
-                        cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
-                                         "events": journal.events, "budget": ledger.snapshot(),
-                                         "retry_counts": retry_counts, "canonical_hash": spec_hash(self.spec)})
+                        save(ledger.snapshot())
                         state.apply(writes, allowed=set(node.writes) if node.writes else None)
                     journal.outcome(node.id, output)
                     outcomes[node.id] = output
                     usage = value.get("usage", {}) if isinstance(value, dict) else {}
                     actual = {"steps": usage.get("steps", 1), **{k: v for k, v in usage.items() if k != "steps"}}
-                    ledger.settle(actual, node.id)
+                    ledger.settle(actual, node.id); self._step_reserved = False
                     journal.append("budget_settled", node_id=node.id, amount=actual)
                 done.add(node.id)
-                cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes, "events": journal.events, "budget": ledger.snapshot(), "retry_counts": retry_counts, "forced_ready": sorted(forced_ready), "canonical_hash": spec_hash(self.spec)})
+                save(ledger.snapshot())
         except BudgetExceeded as exc:
-            # Release the in-flight reservation and persist progress so resume
-            # (with budget_override) neither leaks budget nor reruns done nodes.
-            if ledger.reserved:
-                ledger.release(dict(ledger.reserved), node.id)
+            # Release only the in-flight node step and persist progress so
+            # resume (with budget_override) neither leaks budget nor reruns
+            # done nodes. A child envelope still outstanding stays reserved:
+            # it is the child's authorization for the resumed run.
+            if self._step_reserved:
+                ledger.release({"steps": 1}, node.id); self._step_reserved = False
+                journal.append("budget_released", node_id=node.id, amount={"steps": 1}, reason="budget_exceeded")
             journal.append("budget_exceeded", resource=exc.resource if hasattr(exc, "resource") else str(exc))
-            cp.save(run_id, {"state": state.snapshot(), "done": sorted(done), "outcomes": outcomes,
-                             "events": journal.events, "budget": ledger.snapshot(),
-                             "retry_counts": retry_counts, "forced_ready": sorted(forced_ready),
-                             "canonical_hash": spec_hash(self.spec)})
+            save(ledger.snapshot())
             return self._result("stopped", state, run_id, journal, str(exc), outcomes)
         return self._result("completed", state, run_id, journal, None, outcomes)
 
@@ -339,35 +359,75 @@ class Runner:
                 child = WorkflowSpec.model_validate(child)
             if child is not None:
                 child_budget = node.budget or child.budget
-                envelope = {}
-                if child_budget is not None:
-                    if child_budget.max_steps is not None:
-                        envelope["steps"] = child_budget.max_steps
-                    if child_budget.max_tokens is not None:
-                        envelope["tokens"] = child_budget.max_tokens
-                    if child_budget.max_cost_usd is not None:
-                        envelope["cost"] = child_budget.max_cost_usd
-                    if child_budget.max_wall_s is not None:
-                        envelope["wall_s"] = child_budget.max_wall_s
-                if envelope:
-                    self._active_ledger.reserve(envelope, node.id)
-                    self._active_journal.append("budget_reserved", node_id=node.id, amount=envelope, scope="child")
+                override = getattr(self, "_budget_override", None)
+                resources = (("steps", "max_steps"), ("tokens", "max_tokens"),
+                             ("cost", "max_cost_usd"), ("wall_s", "max_wall_s"))
+                # Target child authorization per resource: a tree-wide
+                # budget_override re-authorizes the child envelope; otherwise
+                # the declared node/child budget stands.
+                target = {}
+                for resource, field_name in resources:
+                    value = getattr(override, field_name, None) if override is not None else None
+                    if value is None and child_budget is not None:
+                        value = getattr(child_budget, field_name, None)
+                    if value is not None:
+                        target[resource] = value
+                allocations = getattr(self, "_child_allocations", None)
+                if allocations is None:
+                    allocations = self._child_allocations = {}
+                alloc = allocations.setdefault(node.id, {"envelope": {}, "settled": {}, "released": {}})
+                ledger = self._active_ledger
+                additional = {}
+                for resource, total in target.items():
+                    add = max(0, total - alloc["envelope"].get(resource, 0))
+                    limit = ledger.limits.get(resource)
+                    if limit is not None and not isinstance(limit, dict):
+                        headroom = limit - ledger.used.get(resource, 0) - ledger.reserved.get(resource, 0)
+                        add = min(add, max(0, headroom))
+                    if add:
+                        additional[resource] = add
+                if additional:
+                    ledger.reserve(additional, node.id)
+                    for resource, add in additional.items():
+                        alloc["envelope"][resource] = alloc["envelope"].get(resource, 0) + add
+                    self._active_journal.append("budget_reserved", node_id=node.id, amount=additional, scope="child")
                 child_run_id = f"sub:{self._active_run_id}:{node.id}"
-                result = await Runner(child, self.store, executor).run(state.snapshot(), run_id=child_run_id, budget_override=child_budget)
-                if envelope:
-                    actual = {}
-                    for event in result.events:
-                        if event.get("kind") == "budget_settled":
-                            for key, value in event.get("amount", {}).items():
-                                actual[key] = actual.get(key, 0) + value
-                    for key, value in actual.items():
-                        self._active_ledger.settle({key: value}, node.id)
-                    unused = {key: max(0, value - actual.get(key, 0)) for key, value in envelope.items()}
-                    unused = {key: value for key, value in unused.items() if value}
+                if target:
+                    from .spec import BudgetSpec
+                    child_limit = BudgetSpec(
+                        max_steps=alloc["envelope"].get("steps"),
+                        max_tokens=alloc["envelope"].get("tokens"),
+                        max_cost_usd=alloc["envelope"].get("cost"),
+                        max_wall_s=alloc["envelope"].get("wall_s"),
+                        per_tool=getattr(child_budget, "per_tool", {}) if child_budget is not None else {})
+                else:
+                    child_limit = child_budget
+                result = await Runner(child, self.store, executor).run(state.snapshot(), run_id=child_run_id, budget_override=child_limit)
+                # Settle only the delta since the last settlement; cumulative
+                # child usage is read from the child ledger, never re-summed
+                # from its journal on every resume.
+                actual = dict((result.budget or {}).get("used", {}))
+                delta = {}
+                for resource, cumulative in actual.items():
+                    change = cumulative - alloc["settled"].get(resource, 0)
+                    if change:
+                        delta[resource] = change
+                for resource, change in delta.items():
+                    ledger.settle({resource: change}, node.id)
+                    alloc["settled"][resource] = alloc["settled"].get(resource, 0) + change
+                if delta:
+                    self._active_journal.append("budget_settled", node_id=node.id, amount=delta, scope="child")
+                if result.status == "completed":
+                    unused = {}
+                    for resource, total in alloc["envelope"].items():
+                        outstanding = total - alloc["settled"].get(resource, 0) - alloc["released"].get(resource, 0)
+                        if outstanding > 0:
+                            unused[resource] = outstanding
                     if unused:
-                        self._active_ledger.release(unused, node.id)
+                        ledger.release(unused, node.id)
+                        for resource, amount in unused.items():
+                            alloc["released"][resource] = alloc["released"].get(resource, 0) + amount
                         self._active_journal.append("budget_released", node_id=node.id, amount=unused, scope="child")
-                    self._active_journal.append("budget_settled", node_id=node.id, amount=actual, scope="child")
                 return {"status": result.status, "child_status": result.status, "state": result.state, "budget": result.budget,
                         "error": result.stop_reason}
         if config.get("result") is not None: return config["result"]
