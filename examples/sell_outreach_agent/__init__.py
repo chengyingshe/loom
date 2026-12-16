@@ -1,10 +1,28 @@
-"""Executable sell outreach integration model."""
-from .backend import FakeSellBackend, Lead, OutreachDraft
-from .engine import ApprovalRequired, BudgetExceeded, OutreachEngine
-from .sell_backend import SellAPIError, SellBackend
-from .workflow import build_workflow, load_spec, spec_hash
+"""Sell outreach agent: targeted source discovery and draft preparation."""
+from .sell_outreach_agent import (
+    SearchResult,
+    SellOutreachAgent,
+    SourceAdapter,
+    SourceAdapterRegistry,
+    compliance_gate,
+    dedupe_and_score,
+    extract_entities,
+    generate_drafts,
+    plan_queries,
+    search_fixture,
+    synthesize_report,
+)
 
 __all__ = [
-    "ApprovalRequired", "BudgetExceeded", "FakeSellBackend", "Lead", "OutreachDraft",
-    "OutreachEngine", "SellAPIError", "SellBackend", "build_workflow", "load_spec", "spec_hash",
+    "SearchResult",
+    "SellOutreachAgent",
+    "SourceAdapter",
+    "SourceAdapterRegistry",
+    "compliance_gate",
+    "dedupe_and_score",
+    "extract_entities",
+    "generate_drafts",
+    "plan_queries",
+    "search_fixture",
+    "synthesize_report",
 ]

@@ -1,0 +1,80 @@
+{
+  "metadata": {
+    "source": "LOOM demonstration data; fictional sample — not real products, KOLs, or search results",
+    "version": "2026-12-16",
+    "disclaimer": "All entries are fabricated for testing. Do not treat as real market intelligence."
+  },
+  "sources": [
+    {"name": "TikTok", "site": "tiktok.com", "query_template": "{keyword} site:tiktok.com"},
+    {"name": "Meta", "site": "facebook.com", "query_template": "{keyword} site:facebook.com"},
+    {"name": "X", "site": "x.com", "query_template": "{keyword} site:x.com"},
+    {"name": "Amazon", "site": "amazon.com", "query_template": "{keyword} site:amazon.com"}
+  ],
+  "products": [
+    {
+      "name": "GlowSkin Serum",
+      "category": "skincare",
+      "price_signal": "$29.99",
+      "platform": "TikTok",
+      "popularity_signal": "1.2M views on review video",
+      "evidence_url": "https://tiktok.example.test/@beautyreviewer/glowskin-review",
+      "snippet": "GlowSkin Serum trending on TikTok with viral before/after clips."
+    },
+    {
+      "name": "FitBand Pro",
+      "category": "wearables",
+      "price_signal": "$49.99",
+      "platform": "Amazon",
+      "popularity_signal": "4.5 stars, 8K reviews",
+      "evidence_url": "https://amazon.example.test/dp/B0FITBANDPRO",
+      "snippet": "FitBand Pro fitness tracker with heart rate and sleep monitoring."
+    },
+    {
+      "name": "EcoBrew Kettle",
+      "category": "kitchen",
+      "price_signal": "$39.99",
+      "platform": "Meta",
+      "popularity_signal": "15K shares in eco-living group",
+      "evidence_url": "https://facebook.example.test/groups/ecoliving/posts/ecobrew",
+      "snippet": "EcoBrew smart kettle featured in sustainable kitchen discussion."
+    }
+  ],
+  "kols": [
+    {
+      "handle": "@beautyreviewer",
+      "platform": "TikTok",
+      "follower_tier": "500K-1M",
+      "vertical_tags": ["skincare", "beauty"],
+      "engagement_signal": "avg 50K likes/post",
+      "public_contact": "business@beautyreviewer.example.test",
+      "evidence_url": "https://tiktok.example.test/@beautyreviewer"
+    },
+    {
+      "handle": "@techgadgets_daily",
+      "platform": "X",
+      "follower_tier": "100K-500K",
+      "vertical_tags": ["tech", "wearables"],
+      "engagement_signal": "avg 2K retweets/post",
+      "public_contact": null,
+      "evidence_url": "https://x.example.test/techgadgets_daily"
+    },
+    {
+      "handle": "@ecoliving_home",
+      "platform": "Meta",
+      "follower_tier": "50K-100K",
+      "vertical_tags": ["home", "sustainability", "kitchen"],
+      "engagement_signal": "avg 5K reactions/post",
+      "public_contact": "collab@ecoliving-home.example.test",
+      "evidence_url": "https://facebook.example.test/ecolivinghome"
+    },
+    {
+      "handle": "@fitlife_coach",
+      "platform": "TikTok",
+      "follower_tier": "1M+",
+      "vertical_tags": ["fitness", "health"],
+      "engagement_signal": "avg 200K likes/post",
+      "public_contact": "partnerships@fitlifecoach.example.test",
+      "evidence_url": "https://tiktok.example.test/@fitlife_coach"
+    }
+  ]
+}
