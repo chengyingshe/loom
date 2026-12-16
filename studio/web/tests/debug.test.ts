@@ -24,6 +24,7 @@ import {
   updateSteppedState,
   toggleSteppedBreakpoint,
   breakpointNodeId,
+  activeDebugIO,
   type DebugState,
   type SteppedRunState,
 } from '../src/debug';
@@ -393,5 +394,98 @@ describe('breakpoint persistence semantics', () => {
     expect(reset.isPaused).toBe(false);
     expect(reset.status).toBe('idle');
     expect(reset.lastResponse).toBeNull();
+  });
+});
+
+// --- activeDebugIO: unified I/O selection for cursor and stepped modes ---
+
+describe('activeDebugIO', () => {
+  const CURSOR_EVENTS: JournalEvent[] = [
+    { seq: 0, kind: 'node_completed', activation_id: 'fetch', outputs: { text: 'hello' }, inputs: {} },
+    { seq: 1, kind: 'node_completed', activation_id: 'transform', outputs: { result: 'HELLO' }, inputs: { raw: 'hello' } },
+    { seq: 2, kind: 'node_completed', activation_id: 'publish', outputs: { url: '/out' }, inputs: { content: 'HELLO' } },
+  ];
+
+  describe('cursor mode (no stepped run)', () => {
+    it('returns empty when cursor is -1', () => {
+      const debug = createDebugState(CURSOR_EVENTS);
+      const stepped = createSteppedRunState();
+      const io = activeDebugIO(debug, stepped);
+      expect(io.nodeId).toBe('');
+      expect(io.inputs).toEqual({});
+      expect(io.outputs).toEqual({});
+    });
+
+    it('returns inputs/outputs from nodeInputsAtCursor/nodeOutputsAtCursor', () => {
+      let debug = createDebugState(CURSOR_EVENTS);
+      const stepped = createSteppedRunState();
+      // Step to transform (seq 1)
+      debug = stepForward(debug); // fetch
+      debug = stepForward(debug); // transform
+      const io = activeDebugIO(debug, stepped);
+      expect(io.nodeId).toBe('transform');
+      expect(io.inputs).toEqual({ raw: 'hello' });
+      expect(io.outputs).toEqual({ result: 'HELLO' });
+    });
+
+    it('shows different data at different cursors', () => {
+      let debug = createDebugState(CURSOR_EVENTS);
+      const stepped = createSteppedRunState();
+      debug = stepForward(debug); // fetch
+      const io1 = activeDebugIO(debug, stepped);
+      expect(io1.nodeId).toBe('fetch');
+      expect(io1.outputs).toEqual({ text: 'hello' });
+
+      debug = stepForward(debug); // transform
+      const io2 = activeDebugIO(debug, stepped);
+      expect(io2.nodeId).toBe('transform');
+      expect(io2.inputs).toEqual({ raw: 'hello' });
+    });
+  });
+
+  describe('stepped mode (active stepped run)', () => {
+    it('uses last completed event from stepped.lastResponse', () => {
+      const debug = createDebugState([]);
+      const stepped = updateSteppedState(createSteppedRunState(), {
+        id: 'run-1', status: 'stepped',
+        events: [
+          { seq: 0, kind: 'node_completed', activation_id: 'a', outputs: { ok: true }, inputs: { x: 1 } },
+        ],
+        stop_reason: 'step_limit:1',
+      });
+      const io = activeDebugIO(debug, stepped);
+      expect(io.nodeId).toBe('a');
+      expect(io.inputs).toEqual({ x: 1 });
+      expect(io.outputs).toEqual({ ok: true });
+    });
+
+    it('prefers stepped response over cursor state when both exist', () => {
+      let debug = createDebugState(CURSOR_EVENTS);
+      debug = stepForward(debug); // fetch
+      const stepped = updateSteppedState(createSteppedRunState(), {
+        id: 'run-2', status: 'stepped',
+        events: [
+          { seq: 0, kind: 'node_completed', activation_id: 'stepper-node', outputs: { stepped: true }, inputs: { from: 'api' } },
+        ],
+        stop_reason: 'step_limit:1',
+      });
+      const io = activeDebugIO(debug, stepped);
+      // Should use stepped response, NOT cursor position
+      expect(io.nodeId).toBe('stepper-node');
+      expect(io.inputs).toEqual({ from: 'api' });
+    });
+
+    it('returns empty when stepped response has no completed events', () => {
+      const debug = createDebugState([]);
+      const stepped = updateSteppedState(createSteppedRunState(), {
+        id: 'run-3', status: 'breakpoint',
+        events: [{ seq: 0, kind: 'breakpoint_hit', node_id: 'bp-node' }],
+        stop_reason: 'breakpoint:bp-node',
+      });
+      const io = activeDebugIO(debug, stepped);
+      expect(io.nodeId).toBe('');
+      expect(io.inputs).toEqual({});
+      expect(io.outputs).toEqual({});
+    });
   });
 });

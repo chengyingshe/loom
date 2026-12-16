@@ -277,3 +277,37 @@ async def test_node_without_mapped_inputs_has_empty_inputs_in_journal():
     assert len(completed) == 1
     assert "inputs" in completed[0]
     assert completed[0]["inputs"] == {}
+
+
+@pytest.mark.asyncio
+async def test_terminal_node_records_resolved_inputs_in_journal():
+    """When a node fails with terminal error, its resolved inputs must still be recorded."""
+    from loom.workflow import ConstRef, StateRef
+
+    nodes = [
+        NodeBase(id="setup", type="agent"),
+        NodeBase(
+            id="failing",
+            type="agent",
+            inputs={
+                "value": StateRef.model_validate({"$state": "x"}),
+                "flag": ConstRef.model_validate({"$const": True}),
+            },
+        ),
+    ]
+    edges = [EdgeSpec(source="setup", target="failing")]
+
+    def executor(node, state, inputs):
+        if node.id == "setup":
+            return {"writes": {"x": 99}, "output": {"ok": True}}
+        return {"error": {"code": "boom"}, "terminal": True}
+
+    result = await Runner(spec(nodes, edges), executor=executor).run()
+    assert result.status == "failed"
+
+    failing_events = [e for e in result.events if e.get("kind") == "node_completed" and e.get("activation_id") == "failing"]
+    assert len(failing_events) == 1
+    event = failing_events[0]
+    assert "inputs" in event, "terminal node_completed must carry resolved inputs"
+    assert event["inputs"]["value"] == 99
+    assert event["inputs"]["flag"] is True

@@ -112,6 +112,41 @@ export function toggleSteppedBreakpoint(state: SteppedRunState, nodeId: string):
   return { ...state, breakpoints: next };
 }
 
+/** Unified I/O selection for cursor replay and stepped modes.
+ *  - Stepped mode (stepped.runId set): uses last completed event from stepped.lastResponse
+ *  - Cursor mode (no stepped run): uses nodeInputsAtCursor/nodeOutputsAtCursor from debug state
+ */
+export type ActiveDebugIO = {
+  nodeId: string;
+  inputs: Record<string, unknown>;
+  outputs: Record<string, unknown>;
+};
+
+export function activeDebugIO(debug: DebugState, stepped: SteppedRunState): ActiveDebugIO {
+  // Stepped mode takes priority when a stepped run is active
+  if (stepped.runId && stepped.lastResponse) {
+    const events = stepped.lastResponse.events ?? [];
+    const lastCompleted = events.filter((e) => e.kind === 'node_completed').pop();
+    if (!lastCompleted) return { nodeId: '', inputs: {}, outputs: {} };
+    return {
+      nodeId: String(lastCompleted.activation_id ?? lastCompleted.node_id ?? ''),
+      inputs: (lastCompleted.inputs ?? {}) as Record<string, unknown>,
+      outputs: (lastCompleted.outputs ?? {}) as Record<string, unknown>,
+    };
+  }
+  // Cursor mode: derive from debug cursor position
+  if (debug.cursor < 0 || debug.cursor >= debug.events.length) {
+    return { nodeId: '', inputs: {}, outputs: {} };
+  }
+  const event = debug.events[debug.cursor];
+  const nodeId = eventNodeId(event);
+  return {
+    nodeId,
+    inputs: nodeInputsAtCursor(debug),
+    outputs: nodeOutputsAtCursor(debug),
+  };
+}
+
 /** Extract the node ID that caused a breakpoint pause from the response. */
 export function breakpointNodeId(response: RunResponse): string | null {
   if (response.status !== 'breakpoint') return null;

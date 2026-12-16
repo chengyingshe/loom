@@ -18,7 +18,7 @@ import {
   createDebugState, stepForward, stepBackward, toggleBreakpoint,
   cursorEvents,
   createSteppedRunState, resetSteppedState, updateSteppedState,
-  toggleSteppedBreakpoint, breakpointNodeId,
+  toggleSteppedBreakpoint, breakpointNodeId, activeDebugIO,
   type DebugState, type SteppedRunState,
 } from './debug';
 import { WorkflowNode } from './WorkflowNode';
@@ -632,14 +632,8 @@ function AppInner() {
     });
   };
 
-  // I/O display uses stepped state when active, else cursor
-  const activeEvents = stepped.lastResponse?.events ?? [];
-  const lastCompletedEvent = activeEvents.filter((e) => e.kind === 'node_completed').pop();
-  const debugOutputs = (lastCompletedEvent?.outputs ?? {}) as Record<string, unknown>;
-  const debugInputs = (lastCompletedEvent?.inputs ?? {}) as Record<string, unknown>;
-  const debugNodeId = lastCompletedEvent
-    ? String(lastCompletedEvent.activation_id ?? lastCompletedEvent.node_id ?? '')
-    : '';
+  // Unified I/O: stepped mode uses backend response; cursor mode uses debug cursor
+  const { nodeId: debugNodeId, inputs: debugInputs, outputs: debugOutputs } = activeDebugIO(debug, stepped);
 
   const propertyTypes = selected
     ? Array.from(new Set([...PALETTE_TYPES, selected.data.type]))
