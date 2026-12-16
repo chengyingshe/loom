@@ -18,6 +18,7 @@ from .builder import (
 )
 from .canonical import canonical_dict, canonical_json, migrate, register_migration, spec_hash
 from .checkpoint import (
+                      CheckpointCorruptError,
                       CheckpointStore,
                       FileCheckpointStore,
                       MemoryCheckpointStore,
@@ -39,6 +40,7 @@ __all__ = [
            "BudgetExceeded",
            "BudgetLedger",
            "Capability",
+           "CheckpointCorruptError",
            "CheckpointStore",
            "ExtensionRef",
            "FieldSpec",

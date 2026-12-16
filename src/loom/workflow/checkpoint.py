@@ -5,6 +5,7 @@ import base64
 import hashlib
 import hmac
 import json
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -32,12 +33,21 @@ class CheckpointStore(Protocol):
     def load(self, run_id: str) -> dict[str, Any] | None: ...
     def list(self, run_id: str) -> list[dict[str, Any]]: ...
 
+
+class CheckpointCorruptError(ValueError):
+    """Raised when a checkpoint log cannot be decoded safely."""
+
+    def __init__(self, run_id: str, detail: str):
+        super().__init__(f"corrupt checkpoint {run_id}: {detail}")
+        self.run_id = run_id
+        self.detail = detail
+
 class MemoryCheckpointStore:
     def __init__(self): self._items: dict[str, list[dict[str, Any]]] = {}
-    def save(self, run_id, snapshot): self._items.setdefault(run_id, []).append(dict(snapshot)); return run_id
+    def save(self, run_id, snapshot): self._items.setdefault(run_id, []).append(deepcopy(snapshot)); return run_id
     def load(self, run_id):
-        items = self._items.get(run_id, []); return dict(items[-1]) if items else None
-    def list(self, run_id): return [dict(x) for x in self._items.get(run_id, [])]
+        items = self._items.get(run_id, []); return deepcopy(items[-1]) if items else None
+    def list(self, run_id): return deepcopy(self._items.get(run_id, []))
 
 class FileCheckpointStore:
     def __init__(self, root: str | Path): self.root = Path(root)
@@ -49,7 +59,18 @@ class FileCheckpointStore:
     def list(self, run_id):
         path = self._path(run_id)
         if not path.exists(): return []
-        return [json.loads(line) for line in path.read_text().splitlines() if line]
+        items = []
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if not line:
+                continue
+            try:
+                item = json.loads(line)
+            except (json.JSONDecodeError, TypeError) as exc:
+                raise CheckpointCorruptError(run_id, f"line {line_no} is not valid JSON") from exc
+            if not isinstance(item, dict):
+                raise CheckpointCorruptError(run_id, f"line {line_no} is not an object")
+            items.append(item)
+        return items
     def load(self, run_id):
         items = self.list(run_id); return items[-1] if items else None
 
