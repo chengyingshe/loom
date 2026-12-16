@@ -116,7 +116,7 @@ the external `loom-community/docs` harness documentation.
 Examples are executable specifications, written before the framework they exercise:
 
 - `examples/01_hello_agent.py` — minimal core, tool contract, budget termination.
-- `examples/02_approval_agent.py` — write-tool approval: pause, approve, resume; reject and replan.
+- `examples/02_approval_agent.py` — deterministic write-tool approval: pause, approve, resume; reject and replan.
 - `examples/03_research_workflow.py` — Builder orchestration with parallel join, gate retry, human approval; JSON spec hashes identically.
 - `examples/04_deep_agent_task.py` — completed P1 deep-agent harness preset with deterministic planning and filesystem memory.
 - `examples/05_mcp_and_skills.py` — completed P1 MCP/Skills discovery, trust, and sandbox example.

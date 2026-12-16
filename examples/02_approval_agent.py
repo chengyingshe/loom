@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 
 try:
-    from examples.model_config import make_model, print_model_mode
+    from examples.model_config import print_model_mode
 except ModuleNotFoundError:
-    from model_config import make_model, print_model_mode
-from loom import Budget, PolicyMode, simple_agent, tool
+    from model_config import print_model_mode
+from loom import Budget, PolicyMode, ScriptedModel, simple_agent, tool
 from loom.core import DeferredToolRequests
 
 executed: list[str] = []
@@ -33,11 +33,12 @@ def write_request(path: str, body: str) -> dict[str, dict[str, dict[str, str]]]:
 
 
 async def main() -> None:
-    print_model_mode(make_model([]))
+    # Approval semantics are deterministic; the scenarios do not depend on an LLM.
+    print_model_mode(ScriptedModel([]))
     # Each scenario has its own queue.  This makes every model turn explicit:
     # tool call -> approval decision -> final text (or policy denial).
     approved_agent = simple_agent(
-        model=make_model([write_request("approved.txt", "hello"), {"text": "The note was saved."}]),
+        model=ScriptedModel([write_request("approved.txt", "hello"), {"text": "The note was saved."}]),
         tools=[write_note],
         budget=Budget(steps=4),
     )
@@ -50,7 +51,7 @@ async def main() -> None:
     print("approved:", approved.output)
 
     rejected_agent = simple_agent(
-        model=make_model([write_request("rejected.txt", "no"), {"text": "The write was rejected."}]),
+        model=ScriptedModel([write_request("rejected.txt", "no"), {"text": "The write was rejected."}]),
         tools=[write_note],
         budget=Budget(steps=4),
     )
@@ -64,7 +65,7 @@ async def main() -> None:
 
     before_explore = len(executed)
     explore_agent = simple_agent(
-        model=make_model([{"tool_call": {"name": "explore_write_note", "arguments": {"path": "explore.txt", "body": "blocked"}}}]),
+        model=ScriptedModel([{"tool_call": {"name": "explore_write_note", "arguments": {"path": "explore.txt", "body": "blocked"}}}]),
         tools=[explore_write_note],
         policy=PolicyMode.EXPLORE,
         budget=Budget(steps=2),
