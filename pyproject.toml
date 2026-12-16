@@ -56,7 +56,6 @@ ignore = ["SIM102", "BLE001", "TRY004", "S112", "ASYNC221"]
 
 [tool.ruff.lint.per-file-ignores]
 "examples/*.py" = ["N999"]
-"integration/**" = ["N999"]
 
 [tool.pyright]
 include = ["src/loom"]
