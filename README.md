@@ -70,6 +70,12 @@ result = await agent.run("查一下 LOOM 框架的设计要点")
 All presets use the same journal, policy gate, and usage ledger as the core
 loop. Choose the smallest semantics that make the run auditable:
 
+Approval pauses are resumable at the paradigm boundary: call `resume()` with
+the returned pause token to continue the complete plan, reflection, or debate
+control loop. A second approval pause returns another token; terminal results
+clear continuation state and a later or mismatched resume raises an explicit
+error. Rejections remain auditable and finish with an explicit stop reason.
+
 | Preset | Use it when | Compared with `simple_agent` | Cost |
 | --- | --- | --- | --- |
 | `simple_agent` | A direct model/tool loop is enough | Implicit loop and minimal middleware | Lowest |
