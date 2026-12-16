@@ -227,7 +227,7 @@ async def test_node_completed_event_contains_resolved_mapped_inputs():
     carry those resolved values under an 'inputs' key so that front-end cursor
     replay can display per-node input data without fabricating events.
     """
-    from loom.workflow import ConstRef, StateRef, NodeRef
+    from loom.workflow import ConstRef, NodeRef, StateRef
 
     nodes = [
         NodeBase(id="producer", type="agent"),
