@@ -1,0 +1,48 @@
+{
+  "spec_version": 1,
+  "name": "loop-retry",
+  "description": "Bounded loop with retry on failure: attempt a task, gate the result, retry up to limit.",
+  "entry": "attempt",
+  "inputs": {},
+  "state": {
+    "result": { "type": "object" },
+    "done": { "type": "boolean" }
+  },
+  "nodes": [
+    {
+      "id": "attempt",
+      "type": "rule",
+      "writes": ["result"],
+      "config": { "expr": "True" }
+    },
+    {
+      "id": "check",
+      "type": "gate",
+      "config": {
+        "checks": [{ "kind": "expr", "expr": "True" }],
+        "on_fail": "retry",
+        "max_retries": 3
+      }
+    },
+    {
+      "id": "loop-body",
+      "type": "loop",
+      "config": {
+        "max_rounds": 3,
+        "body": {}
+      }
+    },
+    {
+      "id": "finish",
+      "type": "rule",
+      "writes": ["done"],
+      "config": { "expr": "True" }
+    }
+  ],
+  "edges": [
+    { "source": "attempt", "target": "check" },
+    { "source": "check", "target": "attempt", "kind": "retry" },
+    { "source": "check", "target": "loop-body" },
+    { "source": "loop-body", "target": "finish" }
+  ]
+}

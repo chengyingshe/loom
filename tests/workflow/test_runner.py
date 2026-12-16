@@ -275,3 +275,199 @@ async def test_retry_restarts_already_completed_downstream():
     result = await Runner(spec(nodes, edges), MemoryCheckpointStore(), execute).run(run_id="retry-down")
     assert result.status == "completed"
     assert calls == ["work", "down", "gate", "work", "down", "gate"]
+
+
+# --- M3: Real step / breakpoint semantics ---
+
+@pytest.mark.asyncio
+async def test_step_after_executes_exactly_one_activation():
+    """stop_after=1 runs exactly one node activation then pauses."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"), NodeBase(id="c", type="agent")]
+    edges = [EdgeSpec(source="a", target="b"), EdgeSpec(source="b", target="c")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    # Step 1: execute only 'a'
+    r1 = await runner.run(run_id="step", stop_after=1)
+    assert r1.status == "stepped"
+    assert calls == ["a"]
+    assert len([e for e in r1.events if e["kind"] == "node_completed"]) == 1
+    # Step 2: resume and execute only 'b'
+    r2 = await runner.run(run_id="step", stop_after=1)
+    assert r2.status == "stepped"
+    assert calls == ["a", "b"]
+    # Step 3: resume and execute 'c' — last node, should complete
+    r3 = await runner.run(run_id="step", stop_after=1)
+    assert r3.status == "completed"
+    assert calls == ["a", "b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_stop_nodes_pauses_before_target_node():
+    """stop_nodes={'b'} runs 'a' then pauses before executing 'b'."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"), NodeBase(id="c", type="agent")]
+    edges = [EdgeSpec(source="a", target="b"), EdgeSpec(source="b", target="c")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    r1 = await runner.run(run_id="bp", stop_nodes={"b"})
+    assert r1.status == "breakpoint"
+    assert calls == ["a"]
+    assert r1.stop_reason == "breakpoint:b"
+    # Resume without breakpoints: should run b and c to completion
+    r2 = await runner.run(run_id="bp")
+    assert r2.status == "completed"
+    assert calls == ["a", "b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_breakpoint_resume_does_not_rerun_completed_nodes():
+    """After breakpoint pause, resume must not re-execute already-done nodes."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent")]
+    edges = [EdgeSpec(source="a", target="b")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    r1 = await runner.run(run_id="bp2", stop_nodes={"b"})
+    assert r1.status == "breakpoint"
+    assert calls == ["a"]
+    r2 = await runner.run(run_id="bp2")
+    assert r2.status == "completed"
+    assert calls == ["a", "b"]  # 'a' NOT re-executed
+
+
+@pytest.mark.asyncio
+async def test_step_past_breakpoint_does_not_loop():
+    """After breakpoint pause on node X, step with skip_breakpoint_once=X
+    must execute X and advance, not re-hit the same breakpoint."""
+    calls = []
+    nodes = [NodeBase(id="a", type="agent"), NodeBase(id="b", type="agent"), NodeBase(id="c", type="agent")]
+    edges = [EdgeSpec(source="a", target="b"), EdgeSpec(source="b", target="c")]
+    def tracking(node, state, inputs):
+        calls.append(node.id)
+        return {"writes": {node.id: 1}, "output": {"ok": True}}
+    store = MemoryCheckpointStore()
+    runner = Runner(spec(nodes, edges), store, tracking)
+    # Run until breakpoint on b
+    r1 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
+    assert r1.status == "stepped"
+    assert calls == ["a"]
+    # Step: should hit breakpoint on b
+    r2 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
+    assert r2.status == "breakpoint"
+    assert calls == ["a"]  # b not executed yet
+    # Step past breakpoint: skip_breakpoint_once=b lets b execute
+    r3 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"},
+                          skip_breakpoint_once="b")
+    assert r3.status == "stepped"
+    assert calls == ["a", "b"]
+    # Next step: c is not in breakpoints, executes normally
+    r4 = await runner.run(run_id="bploop", stop_after=1, stop_nodes={"b"})
+    assert r4.status == "completed"
+    assert calls == ["a", "b", "c"]
+
+
+# --- M3 rework: real journal inputs ---
+
+@pytest.mark.asyncio
+async def test_node_completed_event_contains_resolved_mapped_inputs():
+    """Runner must record resolved mapped inputs in node_completed journal events.
+
+    When a node declares inputs via ValueRef (e.g. $state, $node), the Runner
+    resolves them before execution. The resulting node_completed event must
+    carry those resolved values under an 'inputs' key so that front-end cursor
+    replay can display per-node input data without fabricating events.
+    """
+    from loom.workflow import ConstRef, NodeRef, StateRef
+
+    nodes = [
+        NodeBase(id="producer", type="agent"),
+        NodeBase(
+            id="consumer",
+            type="agent",
+            inputs={
+                "from_state": StateRef.model_validate({"$state": "x"}),
+                "literal": ConstRef.model_validate({"$const": 42}),
+                "from_node": NodeRef.model_validate({"$node": "producer"}),
+            },
+        ),
+    ]
+    edges = [EdgeSpec(source="producer", target="consumer")]
+
+    def executor(node, state, inputs):
+        if node.id == "producer":
+            return {"writes": {"x": 10}, "output": {"produced": True}}
+        return {"ok": True}
+
+    result = await Runner(spec(nodes, edges), executor=executor).run()
+    assert result.status == "completed"
+
+    # Find the node_completed event for consumer
+    consumer_events = [e for e in result.events if e.get("kind") == "node_completed" and e.get("activation_id") == "consumer"]
+    assert len(consumer_events) == 1
+    event = consumer_events[0]
+
+    # The event MUST contain resolved inputs — not fabricated ones
+    assert "inputs" in event, "node_completed event must carry resolved mapped inputs"
+    assert event["inputs"]["from_state"] == 10
+    assert event["inputs"]["literal"] == 42
+    assert event["inputs"]["from_node"] == {"produced": True}
+
+
+@pytest.mark.asyncio
+async def test_node_without_mapped_inputs_has_empty_inputs_in_journal():
+    """Nodes with no inputs mapping should still have an inputs key (empty dict)."""
+    nodes = [NodeBase(id="simple", type="agent")]
+
+    def executor(node, state, inputs):
+        return {"ok": True}
+
+    result = await Runner(spec(nodes), executor=executor).run()
+    assert result.status == "completed"
+    completed = [e for e in result.events if e.get("kind") == "node_completed" and e.get("activation_id") == "simple"]
+    assert len(completed) == 1
+    assert "inputs" in completed[0]
+    assert completed[0]["inputs"] == {}
+
+
+@pytest.mark.asyncio
+async def test_terminal_node_records_resolved_inputs_in_journal():
+    """When a node fails with terminal error, its resolved inputs must still be recorded."""
+    from loom.workflow import ConstRef, StateRef
+
+    nodes = [
+        NodeBase(id="setup", type="agent"),
+        NodeBase(
+            id="failing",
+            type="agent",
+            inputs={
+                "value": StateRef.model_validate({"$state": "x"}),
+                "flag": ConstRef.model_validate({"$const": True}),
+            },
+        ),
+    ]
+    edges = [EdgeSpec(source="setup", target="failing")]
+
+    def executor(node, state, inputs):
+        if node.id == "setup":
+            return {"writes": {"x": 99}, "output": {"ok": True}}
+        return {"error": {"code": "boom"}, "terminal": True}
+
+    result = await Runner(spec(nodes, edges), executor=executor).run()
+    assert result.status == "failed"
+
+    failing_events = [e for e in result.events if e.get("kind") == "node_completed" and e.get("activation_id") == "failing"]
+    assert len(failing_events) == 1
+    event = failing_events[0]
+    assert "inputs" in event, "terminal node_completed must carry resolved inputs"
+    assert event["inputs"]["value"] == 99
+    assert event["inputs"]["flag"] is True

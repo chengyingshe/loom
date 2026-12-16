@@ -1,0 +1,51 @@
+{
+  "spec_version": 1,
+  "name": "approval-loop",
+  "description": "Generate a proposal, check quality with retry loop, then require human approval before finalizing.",
+  "entry": "draft",
+  "inputs": {},
+  "state": {
+    "proposal": { "type": "string" },
+    "approved": { "type": "boolean" }
+  },
+  "nodes": [
+    {
+      "id": "draft",
+      "type": "llm",
+      "writes": ["proposal"],
+      "config": {
+        "model": { "name": "scripted" },
+        "prompt": { "user": "Draft a proposal" }
+      }
+    },
+    {
+      "id": "check",
+      "type": "gate",
+      "config": {
+        "checks": [{ "kind": "expr", "expr": "True" }],
+        "on_fail": "retry",
+        "max_retries": 3
+      }
+    },
+    {
+      "id": "approve",
+      "type": "human",
+      "writes": ["approved"],
+      "config": {
+        "prompt": "Approve this proposal",
+        "show": ["proposal"]
+      }
+    },
+    {
+      "id": "finalize",
+      "type": "rule",
+      "config": { "expr": "True" }
+    }
+  ],
+  "edges": [
+    { "source": "draft", "target": "check" },
+    { "source": "check", "target": "draft", "kind": "retry" },
+    { "source": "check", "target": "approve" },
+    { "source": "approve", "target": "finalize" }
+  ]
+}

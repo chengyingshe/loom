@@ -47,7 +47,9 @@ class Runner:
             for name, kind in (("scripted", "llm"), ("research", "agent"), ("__deterministic__", "agent"), ("search", "tool"), ("fetch", "tool"), ("publish", "tool")):
                 self.registry.register(name, kind=kind, value=lambda state, inputs, node: {})
 
-    async def run(self, inputs=None, run_id="run", *, executor=None, budget_override=None):
+    async def run(self, inputs=None, run_id="run", *, executor=None, budget_override=None,
+                  stop_after: int | None = None, stop_nodes: set[str] | None = None,
+                  skip_breakpoint_once: str | None = None):
         """Run or resume a workflow.
 
         ``budget_override`` is a tree-wide re-authorization ceiling: on resume
@@ -136,6 +138,7 @@ class Runner:
         for edge in self.spec.edges:
             if edge.kind != "retry": incoming.setdefault(edge.target, []).append(edge)
         fn = executor or self.executor
+        activations_this_run = 0
         try:
             while len(done) < len(nodes):
                 ready = [n for n in self.spec.nodes if n.id not in done and (n.id in forced_ready or self._ready(n, incoming[n.id], done, outcomes, state, inputs or {}))]
@@ -146,6 +149,13 @@ class Runner:
                     urgent_join = item.type == "parallel" and config.get("join") in {"any", "quorum"}
                     return (0 if item.id in forced_ready else (1 if urgent_join else 2), item.id)
                 node = min(ready, key=ready_key)
+                # Breakpoint check: pause BEFORE executing a stop_nodes target.
+                # skip_breakpoint_once suppresses the check for one specific node
+                # so that /step can advance past a breakpoint without looping.
+                if stop_nodes and node.id in stop_nodes and node.id != skip_breakpoint_once:
+                    journal.append("breakpoint_hit", node_id=node.id)
+                    save(ledger.snapshot())
+                    return self._result("breakpoint", state, run_id, journal, f"breakpoint:{node.id}", outcomes)
                 forced_ready.discard(node.id)
                 if node.when and not self._condition(node.when, state, inputs or {}, node):
                     journal.append("node_skipped", node_id=node.id); outcomes[node.id] = {"skipped": True}
@@ -153,6 +163,9 @@ class Runner:
                     ledger.reserve({"steps": 1}, node.id)
                     self._step_reserved = True
                     journal.append("budget_reserved", node_id=node.id, amount={"steps": 1})
+                    # Resolve mapped inputs before execution so they can be
+                    # recorded in the journal for front-end cursor replay.
+                    mapped_inputs = {key: resolve_ref(ref, state=state.snapshot(), inputs=inputs or {}, outputs=outcomes or {}) for key, ref in node.inputs.items()}
                     try:
                         operation = self._execute(node, state, inputs or {}, fn, outcomes)
                         value = await asyncio.wait_for(operation, timeout=node.timeout_s) if node.timeout_s else await operation
@@ -215,7 +228,7 @@ class Runner:
                         save(ledger.snapshot())
                         return self._result(child_status, state, run_id, journal, value.get("error", "child workflow failed"), outcomes)
                     if isinstance(value, dict) and value.get("terminal"):
-                        journal.outcome(node.id, value)
+                        journal.outcome(node.id, value, inputs=mapped_inputs)
                         outcomes[node.id] = value
                         save(ledger.snapshot())
                         return self._result("failed", state, run_id, journal, value.get("error", "node failed"), outcomes)
@@ -243,14 +256,18 @@ class Runner:
                         journal.pending(node.id, writes, output)
                         save(ledger.snapshot())
                         state.apply(writes, allowed=set(node.writes) if node.writes else None)
-                    journal.outcome(node.id, output)
+                    journal.outcome(node.id, output, inputs=mapped_inputs)
                     outcomes[node.id] = output
                     usage = value.get("usage", {}) if isinstance(value, dict) else {}
                     actual = {"steps": usage.get("steps", 1), **{k: v for k, v in usage.items() if k != "steps"}}
                     ledger.settle(actual, node.id); self._step_reserved = False
                     journal.append("budget_settled", node_id=node.id, amount=actual)
+                    activations_this_run += 1
                 done.add(node.id)
                 save(ledger.snapshot())
+                # Step limit check: pause AFTER executing stop_after activations.
+                if stop_after is not None and activations_this_run >= stop_after and len(done) < len(nodes):
+                    return self._result("stepped", state, run_id, journal, f"step_limit:{activations_this_run}", outcomes)
         except BudgetExceeded as exc:
             # Release only the in-flight node step and persist progress so
             # resume (with budget_override) neither leaks budget nor reruns

@@ -93,4 +93,15 @@ def coding_agent(*, model, tools=(), sandbox=None, workspace=None, budget=None, 
                          "required": ["path", "content"]})
     return _build(model, [command_tool, file_tool, *tools], budget, policy, middleware, profile="coding", extensions=extensions)
 
-__all__ = ["coding_agent", "deep_agent", "research_agent", "simple_agent"]
+from .paradigms import debate_agent, plan_execute_agent, react_agent, reflexion_agent
+
+__all__ = [
+    "coding_agent",
+    "debate_agent",
+    "deep_agent",
+    "plan_execute_agent",
+    "react_agent",
+    "reflexion_agent",
+    "research_agent",
+    "simple_agent",
+]
