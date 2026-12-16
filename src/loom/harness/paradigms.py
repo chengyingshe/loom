@@ -266,7 +266,8 @@ class PlanExecuteAgent(ParadigmAgent):
         self._finish_execution(result, state["version"], state["before"])
         result = await self._finish_control_loop(state["prompt"], result)
         _attach_trace(result, self.journal)
-        self._set_resume_state(result, {})
+        if not isinstance(result, _PAUSE_RESULTS):
+            self._set_resume_state(result, {})
         return result
 
     async def _finish_control_loop(self, prompt: str, result: Any):

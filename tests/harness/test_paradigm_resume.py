@@ -145,6 +145,34 @@ async def test_plan_execute_can_resume_two_approval_pauses_without_repeating_sid
 
 
 @pytest.mark.asyncio
+async def test_plan_execute_resume_replan_pause_keeps_new_continuation_state():
+    calls = []
+    model = ScriptedModel([
+        _call("mutate", {"value": "r1"}),
+        "stuck-no-step-done",
+        _call("mutate", {"value": "r2"}),
+        _call("update_step", {"step_id": "b", "status": "completed"}),
+        "replan-final",
+    ])
+    agent = plan_execute_agent(
+        model=model, tools=[_approved_write(calls)], budget=Budget(steps=20),
+        planner=lambda task: [{"id": "a", "title": "A"}],
+        replanner=lambda task, previous, feedback: [{"id": "b", "title": "B"}],
+        approve_plan=lambda plan: True, max_replans=1,
+    )
+
+    first = await agent.run("replan after pause")
+    second = await agent.resume(first.pause_token, approve=True)
+    result = await agent.resume(second.pause_token, approve=True)
+
+    assert calls == ["r1", "r2"]
+    assert result.output == "replan-final"
+    assert agent.plan.steps[0].id == "b"
+    assert agent.plan.steps[0].status == "completed"
+    assert [e["kind"] for e in agent.journal.events].count("plan_execution_finished") == 2
+
+
+@pytest.mark.asyncio
 async def test_plan_execute_rejected_resume_has_explicit_stop_and_no_side_effect():
     calls = []
     agent = plan_execute_agent(
