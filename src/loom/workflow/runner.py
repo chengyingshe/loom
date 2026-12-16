@@ -47,7 +47,7 @@ class Runner:
             for name, kind in (("scripted", "llm"), ("research", "agent"), ("__deterministic__", "agent"), ("search", "tool"), ("fetch", "tool"), ("publish", "tool")):
                 self.registry.register(name, kind=kind, value=lambda state, inputs, node: {})
 
-    async def run(self, inputs=None, run_id="run", *, executor=None, budget_override=None,
+    async def run(self, inputs=None, run_id="run", *, executor=None, model=None, budget_override=None,
                   stop_after: int | None = None, stop_nodes: set[str] | None = None,
                   skip_breakpoint_once: str | None = None):
         """Run or resume a workflow.
@@ -138,6 +138,10 @@ class Runner:
         for edge in self.spec.edges:
             if edge.kind != "retry": incoming.setdefault(edge.target, []).append(edge)
         fn = executor or self.executor
+        if model is not None:
+            self.registry.capabilities["scripted"] = self.registry.capabilities["scripted"].__class__(
+                "scripted", "llm", model
+            )
         activations_this_run = 0
         try:
             while len(done) < len(nodes):

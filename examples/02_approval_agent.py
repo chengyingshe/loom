@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 
 try:
-    from examples.model_config import make_model
+    from examples.model_config import make_model, print_model_mode
 except ModuleNotFoundError:
-    from model_config import make_model
+    from model_config import make_model, print_model_mode
 from loom import Budget, PolicyMode, simple_agent, tool
 from loom.core import DeferredToolRequests
 
@@ -33,6 +33,7 @@ def write_request(path: str, body: str) -> dict[str, dict[str, dict[str, str]]]:
 
 
 async def main() -> None:
+    print_model_mode(make_model([]))
     # Each scenario has its own queue.  This makes every model turn explicit:
     # tool call -> approval decision -> final text (or policy denial).
     approved_agent = simple_agent(

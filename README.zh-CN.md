@@ -32,6 +32,22 @@ LOOM 是一个极简可扩展的 Agent 运行时，像织机一样把 Agent 编�
 | `loom.extensions` | MCP client/server、Skills（`SKILL.md`）加载、外部工具三级信任与 hash 锁定。已完成 P1。 |
 | Studio | WorkflowSpec 可视化编辑/调试：AST 导入已有 Python Agent 代码、拖拽编排、导出可运行 Python 脚本。已完成。 |
 
+## 示例模型环境变量
+
+示例使用 `LOOM_MODEL_API_KEY`（或 `OPENAI_API_KEY`）连接 OpenAI-compatible 模型；没有 key 时自动使用确定性的 `ScriptedModel`。未设置或为空的 `LOOM_REAL_MODEL` 按 key 自动选择，`LOOM_REAL_MODEL=0` 强制脚本模式，`=1` 要求 key，其他值报错。可选 `LOOM_MODEL_BASE_URL` 与 `LOOM_MODEL` 指定端点和模型。启动模式行只显示模型名与主机，绝不显示凭据。05/06 不使用 LLM，06 的子进程也强制脚本模式。
+
+| 变量 | 必填 | 默认 | 示例 |
+| --- | --- | --- | --- |
+| `LOOM_MODEL_API_KEY` | 真实模式时 | 未设置 | `LOOM_MODEL_API_KEY=sk-...` |
+| `OPENAI_API_KEY` | 备用 key | 未设置 | `OPENAI_API_KEY=sk-...` |
+| `LOOM_REAL_MODEL` | 否 | 按 key 自动选择 | `LOOM_REAL_MODEL=0` |
+| `LOOM_MODEL_BASE_URL` | 否 | `https://api.openai.com/v1` | `LOOM_MODEL_BASE_URL=https://api.example/v1` |
+| `LOOM_MODEL` | 否 | `gpt-4o-mini` | `LOOM_MODEL=my-model` |
+
+```bash
+LOOM_MODEL_API_KEY=sk-... uv run python examples/01_hello_agent.py
+```
+
 ## 快速开始
 
 需要 Python 3.11 或更新。`loom-runtime` 0.0.5 已发布到 PyPI，可直接安装：

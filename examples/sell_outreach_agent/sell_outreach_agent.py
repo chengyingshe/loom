@@ -25,7 +25,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from loom import Budget, ScriptedModel, tool
+from loom import Budget, tool
+
+try:
+    from examples.model_config import make_model, print_model_mode
+except ModuleNotFoundError:
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from model_config import make_model, print_model_mode
 
 try:
     from ddgs import DDGS
@@ -518,14 +525,8 @@ class SellOutreachAgent:
         self.model = self._make_model()
 
     def _make_model(self) -> object:
-        if self.real_model:
-            key = os.getenv("SUB2API_KEY") or os.getenv("OPENAI_API_KEY")
-            base = os.getenv("SUB2API_BASE_URL", "https://sub2api.chengying-she.top/v1")
-            if not key:
-                return ScriptedModel([{"text": "Model unavailable; using deterministic fallback."}])
-            from loom.models import OpenAICompatibleModel
-            return OpenAICompatibleModel(base_url=base, api_key=key, model="gpt-5.6-sol")
-        return ScriptedModel([{"text": "Deterministic synthesis complete."}])
+        # The shared helper enforces automatic selection and LOOM_REAL_MODEL=1.
+        return make_model([{"text": "Deterministic synthesis complete."}])
 
     def _journal_event(self, kind: str, **data: Any) -> None:
         self.journal.append({"seq": len(self.journal), "kind": kind, **data})
@@ -664,6 +665,7 @@ def main() -> int:
     real_model = os.getenv("LOOM_REAL_MODEL") == "1"
 
     agent = SellOutreachAgent(real_search=real_search, real_model=real_model)
+    print_model_mode(agent.model)
     result = asyncio.run(agent.run(keyword))
 
     print(result["report"])

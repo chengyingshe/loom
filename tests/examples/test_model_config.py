@@ -14,6 +14,24 @@ def test_default_is_scripted_without_credentials(monkeypatch):
     assert type(make_model([])).__name__ == "ScriptedModel"
 
 
+def test_key_auto_selects_real_model(monkeypatch):
+    monkeypatch.delenv("LOOM_REAL_MODEL", raising=False)
+    monkeypatch.setenv("LOOM_MODEL_API_KEY", "test-secret")
+    monkeypatch.setenv("LOOM_MODEL_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("LOOM_MODEL", "auto-model")
+    model = make_model([])
+    assert isinstance(model, OpenAICompatibleModel)
+    assert model.base_url == "https://example.test/v1"
+    assert model.model == "auto-model"
+
+
+def test_blank_mode_and_whitespace_key_are_scripted(monkeypatch):
+    monkeypatch.setenv("LOOM_REAL_MODEL", "")
+    monkeypatch.setenv("LOOM_MODEL_API_KEY", "   ")
+    monkeypatch.setenv("OPENAI_API_KEY", "")
+    assert type(make_model([])).__name__ == "ScriptedModel"
+
+
 def test_zero_forces_scripted_with_key(monkeypatch):
     monkeypatch.setenv("LOOM_REAL_MODEL", "0")
     monkeypatch.setenv("LOOM_MODEL_API_KEY", "test-secret")

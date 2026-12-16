@@ -31,7 +31,7 @@ For optional model-enhanced extraction/synthesis:
 LOOM_REAL_MODEL=1 uv run python -m examples.sell_outreach_agent
 ```
 
-The model reads `SUB2API_KEY` from environment; missing keys fall back to deterministic mode. Keys never enter logs, journals, or output.
+Set `LOOM_MODEL_API_KEY` (or `OPENAI_API_KEY`) for an OpenAI-compatible model; without a key the example uses deterministic fallback. `LOOM_REAL_MODEL=0` forces scripted mode and `=1` requires a key. Optional `LOOM_MODEL_BASE_URL` and `LOOM_MODEL` select endpoint/model. Keys never enter logs, journals, or output.
 
 ## Official API adapters
 

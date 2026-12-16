@@ -9,8 +9,15 @@ from pathlib import Path
 from loom.extensions import ExtensionRegistry, MCPClient, SkillLoader
 from loom.sandbox import LocalSandbox
 
+try:
+    from examples.model_config import print_no_model_mode
+except ModuleNotFoundError:
+    from model_config import print_no_model_mode
+
 
 async def main() -> None:
+    """MCP and Skills are extension demos and intentionally do not use an LLM."""
+    print_no_model_mode()
     root = Path(__file__).parent
     command = [sys.executable, str(root / "mcp_fixture_server.py")]
     client = await MCPClient(command, registry=ExtensionRegistry()).connect()

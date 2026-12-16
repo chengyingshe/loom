@@ -14,6 +14,11 @@ from loom import Budget
 from loom.extensions import MCPClient, SkillLoader, extension_to_tool
 from loom.harness import simple_agent
 
+try:
+    from examples.model_config import print_model_mode
+except ModuleNotFoundError:
+    from model_config import print_model_mode
+
 
 async def main() -> None:
     root = Path(__file__).parent
@@ -26,10 +31,12 @@ async def main() -> None:
             skill_path.write_text("---\nname: demo\ndescription: local demo\n---\nbody is disclosed on call\n")
             skill = SkillLoader().load(skill_path)
             skill_tool = extension_to_tool(skill)
-            agent = simple_agent(model=make_model([
+            model = make_model([
                 {"tool_call": {"name": mcp_tool.name, "arguments": {"a": 2, "b": 3}}},
                 {"tool_call": {"name": skill_tool.name, "arguments": {}}}, "finished"
-            ]), extensions=[*extensions, skill], budget=Budget(steps=8))
+            ])
+            print_model_mode(model)
+            agent = simple_agent(model=model, tools=[], extensions=[*extensions, skill], budget=Budget(steps=8))
             pending = await agent.run("use the fixture and skill")
             print("approval_required:", bool(pending.pause_token))
             pending = await agent.resume(pending.pause_token, approve=True)

@@ -9,8 +9,15 @@ from loom.core.model import ModelEvent
 from loom.core.tools import Tool
 from loom.harness import debate_agent, plan_execute_agent, react_agent, reflexion_agent
 
+try:
+    from examples.model_config import print_model_mode
+except ModuleNotFoundError:
+    from model_config import print_model_mode
+
 
 async def main():
+    mode_model = make_model(["mode probe"])
+    print_model_mode(mode_model)
     react = react_agent(model=make_model(["react answer"]), max_steps=2)
     react_result = await react.run("What is ReAct?")
     print("react:", react_result.output, [e["kind"] for e in react.journal.events])

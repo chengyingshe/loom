@@ -13,6 +13,11 @@ from loom import Budget, deep_agent
 from loom.core.loop import CoreJournal
 from loom.middleware import SummarizationMiddleware
 
+try:
+    from examples.model_config import print_model_mode
+except ModuleNotFoundError:
+    from model_config import print_model_mode
+
 
 async def main() -> None:
     root = Path(tempfile.mkdtemp(prefix="loom-example-"))
@@ -26,6 +31,7 @@ async def main() -> None:
         {"tool_call": {"name": "write_memory", "arguments": {"content": "updated memory"}}},
         {"text": "done"},
     ])
+    print_model_mode(model)
     agent = deep_agent(model=model, workspace=root, subagents=[child], budget=Budget(steps=10))
     result = await agent.run("plan and remember")
     while hasattr(result, "resume"):
