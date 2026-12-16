@@ -6,7 +6,7 @@ from typing import Any
 
 try:
     from .backend import FakeSellBackend, Lead, OutreachDraft
-except ImportError:  # direct executable example import
+except ImportError:  # direct executable entry support
     from backend import FakeSellBackend, Lead, OutreachDraft
 
 class ApprovalRequired(RuntimeError): pass
