@@ -82,6 +82,16 @@ form button { margin-top: 8px; margin-right: 8px; }
 .breakpoint-toggle:hover { color: #ef4444; }
 .journal-row.has-breakpoint { border-left: 3px solid #dc2626; }
 
+/* Range slider for cursor position */
+.debug-range { flex: 1; min-width: 60px; margin: 0 4px; accent-color: #2563eb; cursor: pointer; }
+
+/* Properties panel breakpoint toggle */
+.breakpoint-panel { margin-top: 12px; padding-top: 10px; border-top: 1px solid #dbe2ea; }
+.breakpoint-label { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12px; cursor: pointer; margin: 0; }
+.breakpoint-label input[type="checkbox"] { width: auto; margin: 0; }
+.breakpoint-indicator { color: #cbd5e1; font-size: 14px; line-height: 1; }
+.breakpoint-label input[type="checkbox"]:checked ~ .breakpoint-indicator { color: #dc2626; }
+
 .debug-io { margin-top: 12px; border: 1px solid #dbe2ea; border-radius: 6px; padding: 8px; }
 .debug-io summary { cursor: pointer; font-size: 13px; font-weight: 600; }
 .debug-io-section { margin-top: 8px; }

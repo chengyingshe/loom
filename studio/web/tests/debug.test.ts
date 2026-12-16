@@ -25,6 +25,9 @@ import {
   toggleSteppedBreakpoint,
   breakpointNodeId,
   activeDebugIO,
+  setCursor,
+  shouldShowCursorControls,
+  cursorToLatest,
   type DebugState,
   type SteppedRunState,
 } from '../src/debug';
@@ -487,5 +490,159 @@ describe('activeDebugIO', () => {
       expect(io.inputs).toEqual({});
       expect(io.outputs).toEqual({});
     });
+  });
+});
+
+// --- M3 rework: range cursor, stepped completed controls, Properties toggle ---
+
+describe('setCursor (range slider binding)', () => {
+  it('sets cursor to a specific valid position', () => {
+    const state = createDebugState(SAMPLE_EVENTS);
+    const next = setCursor(state, 2);
+    expect(next.cursor).toBe(2);
+  });
+
+  it('clamps cursor to 0 when given negative value', () => {
+    const state = createDebugState(SAMPLE_EVENTS);
+    const next = setCursor(state, -5);
+    expect(next.cursor).toBe(0);
+  });
+
+  it('clamps cursor to last index when beyond events length', () => {
+    const state = createDebugState(SAMPLE_EVENTS);
+    const next = setCursor(state, 100);
+    expect(next.cursor).toBe(SAMPLE_EVENTS.length - 1);
+  });
+
+  it('clears paused state when cursor is moved via range', () => {
+    let state = createDebugState(SAMPLE_EVENTS);
+    state = toggleBreakpoint(state, 'transform');
+    state = stepForward(state); // seq 0
+    state = stepForward(state); // seq 1 — paused at breakpoint
+    expect(state.paused).toBe(true);
+    // Range drag should clear pause
+    const next = setCursor(state, 0);
+    expect(next.paused).toBe(false);
+    expect(next.pausedAtNodeId).toBeNull();
+  });
+
+  it('returns same state reference when cursor unchanged', () => {
+    const state = { ...createDebugState(SAMPLE_EVENTS), cursor: 2 };
+    const next = setCursor(state, 2);
+    expect(next).toBe(state);
+  });
+
+  it('updates I/O data to match new cursor position', () => {
+    let state = createDebugState(SAMPLE_EVENTS);
+    state = setCursor(state, 2); // transform node_completed
+    expect(nodeInputsAtCursor(state)).toEqual({ raw: 'data' });
+    expect(nodeOutputsAtCursor(state)).toEqual({ x: 42 });
+  });
+});
+
+describe('shouldShowCursorControls (stepped completed/paused visibility)', () => {
+  it('shows cursor controls when debug has events and no stepped run', () => {
+    const debug = createDebugState(SAMPLE_EVENTS);
+    const stepped = createSteppedRunState();
+    expect(shouldShowCursorControls(debug, stepped)).toBe(true);
+  });
+
+  it('hides cursor controls when debug has no events', () => {
+    const debug = createDebugState([]);
+    const stepped = createSteppedRunState();
+    expect(shouldShowCursorControls(debug, stepped)).toBe(false);
+  });
+
+  it('shows cursor controls when stepped run is completed', () => {
+    const debug = createDebugState(SAMPLE_EVENTS);
+    const stepped = updateSteppedState(createSteppedRunState(), {
+      id: 'run-done', status: 'completed', events: SAMPLE_EVENTS, stop_reason: null,
+    });
+    expect(shouldShowCursorControls(debug, stepped)).toBe(true);
+  });
+
+  it('shows cursor controls when stepped run is paused (breakpoint)', () => {
+    const debug = createDebugState(SAMPLE_EVENTS);
+    const stepped = updateSteppedState(createSteppedRunState(), {
+      id: 'run-bp', status: 'breakpoint', events: SAMPLE_EVENTS, stop_reason: 'breakpoint:x',
+    });
+    expect(shouldShowCursorControls(debug, stepped)).toBe(true);
+  });
+
+  it('shows cursor controls when stepped run is paused (stepped)', () => {
+    const debug = createDebugState(SAMPLE_EVENTS);
+    const stepped = updateSteppedState(createSteppedRunState(), {
+      id: 'run-step', status: 'stepped', events: SAMPLE_EVENTS, stop_reason: 'step_limit:1',
+    });
+    expect(shouldShowCursorControls(debug, stepped)).toBe(true);
+  });
+
+  it('hides cursor controls during active running (no events yet)', () => {
+    const debug = createDebugState([]);
+    const stepped = updateSteppedState(createSteppedRunState(), {
+      id: 'run-active', status: 'running', events: [], stop_reason: null,
+    });
+    expect(shouldShowCursorControls(debug, stepped)).toBe(false);
+  });
+});
+
+describe('cursorToLatest (reset cursor after Resume/Step)', () => {
+  it('moves cursor to the last event index', () => {
+    const state = createDebugState(SAMPLE_EVENTS);
+    const next = cursorToLatest(state);
+    expect(next.cursor).toBe(SAMPLE_EVENTS.length - 1);
+  });
+
+  it('keeps cursor at -1 when there are no events', () => {
+    const state = createDebugState([]);
+    const next = cursorToLatest(state);
+    expect(next.cursor).toBe(-1);
+  });
+
+  it('clears paused state when resetting to latest', () => {
+    let state = createDebugState(SAMPLE_EVENTS);
+    state = toggleBreakpoint(state, 'finish');
+    // Advance to trigger pause
+    for (let i = 0; i < SAMPLE_EVENTS.length; i++) state = stepForward(state);
+    // Now reset to latest
+    const next = cursorToLatest(state);
+    expect(next.cursor).toBe(SAMPLE_EVENTS.length - 1);
+    expect(next.paused).toBe(false);
+  });
+
+  it('returns same reference when already at latest', () => {
+    const state = { ...createDebugState(SAMPLE_EVENTS), cursor: SAMPLE_EVENTS.length - 1 };
+    const next = cursorToLatest(state);
+    expect(next).toBe(state);
+  });
+});
+
+describe('Properties panel breakpoint toggle integration', () => {
+  it('toggleSteppedBreakpoint works before any run is started', () => {
+    // User sets breakpoints in Properties panel before clicking Step mode
+    let state = createSteppedRunState();
+    expect(state.runId).toBe('');
+    state = toggleSteppedBreakpoint(state, 'my-node');
+    expect(state.breakpoints.has('my-node')).toBe(true);
+    // Breakpoints persist and are passed to startSteppedRun
+    expect(Array.from(state.breakpoints)).toEqual(['my-node']);
+  });
+
+  it('multiple breakpoints can be set before run', () => {
+    let state = createSteppedRunState();
+    state = toggleSteppedBreakpoint(state, 'node-a');
+    state = toggleSteppedBreakpoint(state, 'node-b');
+    state = toggleSteppedBreakpoint(state, 'node-c');
+    expect(state.breakpoints.size).toBe(3);
+    expect(Array.from(state.breakpoints).sort()).toEqual(['node-a', 'node-b', 'node-c']);
+  });
+
+  it('toggling off removes breakpoint before run', () => {
+    let state = createSteppedRunState();
+    state = toggleSteppedBreakpoint(state, 'node-a');
+    state = toggleSteppedBreakpoint(state, 'node-b');
+    state = toggleSteppedBreakpoint(state, 'node-a'); // remove
+    expect(state.breakpoints.has('node-a')).toBe(false);
+    expect(state.breakpoints.has('node-b')).toBe(true);
   });
 });

@@ -147,6 +147,38 @@ export function activeDebugIO(debug: DebugState, stepped: SteppedRunState): Acti
   };
 }
 
+/** Set cursor to an absolute position (for range slider binding).
+ *  Clamps to valid range [0, events.length-1]. Clears paused state since
+ *  range dragging is a view-only operation. */
+export function setCursor(state: DebugState, position: number): DebugState {
+  if (state.events.length === 0) return state;
+  const clamped = Math.max(0, Math.min(position, state.events.length - 1));
+  if (clamped === state.cursor && !state.paused) return state;
+  return { ...state, cursor: clamped, paused: false, pausedAtNodeId: null };
+}
+
+/** Determine whether cursor replay controls should be visible.
+ *  Shows when there are events to browse AND either no stepped run is active,
+ *  or the stepped run has reached a terminal/paused state (completed, failed,
+ *  stepped, breakpoint). Hides during active running with no events. */
+export function shouldShowCursorControls(debug: DebugState, stepped: SteppedRunState): boolean {
+  if (debug.events.length === 0) return false;
+  // No stepped run → classic cursor replay mode
+  if (!stepped.runId) return true;
+  // Stepped run active: show cursor controls when paused or terminal
+  const terminalOrPaused = ['completed', 'failed', 'stepped', 'breakpoint', 'cancelled'];
+  return terminalOrPaused.includes(stepped.status);
+}
+
+/** Reset cursor to the latest event (last index). Used after Resume/Step
+ *  to snap the view back to the most recent state. */
+export function cursorToLatest(state: DebugState): DebugState {
+  if (state.events.length === 0) return state;
+  const latest = state.events.length - 1;
+  if (state.cursor === latest && !state.paused) return state;
+  return { ...state, cursor: latest, paused: false, pausedAtNodeId: null };
+}
+
 /** Extract the node ID that caused a breakpoint pause from the response. */
 export function breakpointNodeId(response: RunResponse): string | null {
   if (response.status !== 'breakpoint') return null;

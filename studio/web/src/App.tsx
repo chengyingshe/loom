@@ -19,6 +19,7 @@ import {
   cursorEvents,
   createSteppedRunState, resetSteppedState, updateSteppedState,
   toggleSteppedBreakpoint, breakpointNodeId, activeDebugIO,
+  setCursor, shouldShowCursorControls, cursorToLatest,
   type DebugState, type SteppedRunState,
 } from './debug';
 import { WorkflowNode } from './WorkflowNode';
@@ -576,6 +577,8 @@ function AppInner() {
       const response = await stepRun(stepped.runId);
       setStepped((prev) => updateSteppedState(prev, response));
       applyJournal(journalRows(response), response.events);
+      // Reset cursor to latest event after stepping
+      setDebug((prev) => cursorToLatest(prev));
       setMessage(`Step → ${response.status}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Step failed');
@@ -587,6 +590,8 @@ function AppInner() {
       const response = await resumeRun(stepped.runId);
       setStepped((prev) => updateSteppedState(prev, response));
       applyJournal(journalRows(response), response.events);
+      // Reset cursor to latest event after resuming
+      setDebug((prev) => cursorToLatest(prev));
       setMessage(`Resumed → ${response.status}`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Resume failed');
@@ -759,6 +764,17 @@ function AppInner() {
               {configError ? <p id="config-error" className="error" role="alert">{configError}</p> : null}
               <button type="button" onClick={applyConfig}>Apply config</button>
               <button type="submit">Save changes</button>
+              <div className="breakpoint-panel">
+                <label className="breakpoint-label">
+                  <input
+                    type="checkbox"
+                    checked={stepped.breakpoints.has(selected.data.id)}
+                    onChange={() => handleToggleBreakpoint(selected.data.id)}
+                  />
+                  <span className="breakpoint-indicator" aria-hidden="true">●</span>
+                  Breakpoint on this node
+                </label>
+              </div>
             </form>
           ) : <p>Select a node to edit it.</p>}
           <section className="journal-panel" aria-labelledby="journal-title">
@@ -782,11 +798,20 @@ function AppInner() {
               </div>
             )}
             {/* Cursor replay controls for historical journal viewing */}
-            {debug.events.length > 0 && !stepped.runId && (
+            {shouldShowCursorControls(debug, stepped) && (
               <div className="debug-controls" role="toolbar" aria-label="Cursor replay controls">
                 <button type="button" onClick={debugStepBackward} disabled={debug.cursor <= -1} aria-label="Step backward">◀ Prev</button>
                 <span className="debug-cursor" aria-live="polite">{debug.cursor + 1} / {debug.events.length}</span>
                 <button type="button" onClick={debugStepForward} disabled={debug.cursor >= debug.events.length - 1} aria-label="Step forward">Next ▶</button>
+                <input
+                  type="range"
+                  className="debug-range"
+                  min={0}
+                  max={Math.max(0, debug.events.length - 1)}
+                  value={Math.max(0, debug.cursor)}
+                  onChange={(e) => setDebug((prev) => setCursor(prev, Number(e.target.value)))}
+                  aria-label="Journal cursor position"
+                />
               </div>
             )}
             <ol className="journal">
