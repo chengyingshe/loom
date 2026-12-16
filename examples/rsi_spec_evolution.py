@@ -1,10 +1,13 @@
 """Zero-key M3 experiment: all three proposal modes through the real M2 cascade."""
 from __future__ import annotations
 
+import asyncio
 import json
 import tempfile
 from pathlib import Path
+from typing import Any
 
+from loom.core import ModelRequest
 from loom.extensions.rsi import Archive, Candidate, ExperimentConfig
 from loom.extensions.rsi.evaluator import CascadeEvaluator, TaskRun
 from loom.extensions.rsi.governor import Governor, Usage
@@ -18,6 +21,62 @@ from loom.extensions.rsi.proposer import (
 from loom.extensions.rsi.selector import Fitness, select_parents
 from loom.extensions.rsi.suites import BuiltinSuiteV0
 from loom.extensions.rsi.suites.builtin import scripted_baseline_output
+from loom.models import OpenAICompatibleModel
+
+
+class RSIModelAdapter:
+    """Synchronous RSI proposer adapter over the async core model protocol."""
+
+    def __init__(self, model: Any):
+        self.model = model
+
+    def propose(self, context: dict[str, Any]) -> tuple[dict[str, Any], int, float]:
+        async def complete() -> tuple[str, int, float]:
+            events = [event async for event in self.model.complete(ModelRequest([
+                {"role": "user", "content": json.dumps({
+                    "instruction": "Return JSON with operations (array) and rationale (string).",
+                    "context": context,
+                }, sort_keys=True)}
+            ]))]
+            text = "".join(event.text for event in events if event.kind == "text")
+            tokens = sum(event.input_tokens + event.output_tokens for event in events)
+            cost = sum(event.cost for event in events)
+            return text, tokens, cost
+
+        text, tokens, cost = asyncio.run(complete())
+        try:
+            response = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError("invalid JSON proposal") from exc
+        if not isinstance(response, dict):
+            raise ValueError("proposal JSON must be an object")
+        if not isinstance(response.get("operations"), list) or not isinstance(response.get("rationale"), str):
+            raise ValueError("proposal JSON requires operations array and rationale string")
+        return response, tokens, cost
+
+
+def build_rsi_model(scripted_events: list[dict[str, Any]], **scripted_options: Any) -> Any:
+    """Select the shared real-model contract, or RSI's synchronous scripted model."""
+    try:
+        from examples.model_config import real_model_enabled
+    except ModuleNotFoundError:
+        from model_config import real_model_enabled
+
+    if real_model_enabled():
+        return RSIModelAdapter(OpenAICompatibleModel.from_env())
+    return ScriptedModel(scripted_events, **scripted_options)
+
+
+def print_rsi_model_mode(model: Any) -> None:
+    try:
+        from examples.model_config import print_model_mode
+    except ModuleNotFoundError:
+        from model_config import print_model_mode
+
+    if isinstance(model, RSIModelAdapter):
+        print_model_mode(model.model)
+    else:
+        print("[model] scripted (zero-key deterministic)")
 
 
 def run_mode(root: Path, mode: str) -> dict[str, object]:
@@ -59,7 +118,7 @@ def run_mode(root: Path, mode: str) -> dict[str, object]:
                 )
                 projected_tokens = 0; projected_cost = 0.0
             elif mode == "reflective":
-                model = ScriptedModel([{"operations": [{"op": "set_prompt", "node_id": "answer",
+                model = build_rsi_model([{"operations": [{"op": "set_prompt", "node_id": "answer",
                     "text": f"check fields carefully g{generation}-{index}"}], "rationale": "address dev field errors"}],
                     tokens_per_call=7, cost_per_call=.002)
                 create = lambda m=model, p=parent, g=generation: propose_reflective(
@@ -67,7 +126,7 @@ def run_mode(root: Path, mode: str) -> dict[str, object]:
                 )
                 projected_tokens = 7; projected_cost = .002
             else:
-                model = ScriptedModel([{"operations": [{"op": "set_prompt", "node_id": "answer",
+                model = build_rsi_model([{"operations": [{"op": "set_prompt", "node_id": "answer",
                     "text": f"validate crossover g{generation}-{index}"}], "rationale": "one reflective refinement"}],
                     tokens_per_call=5, cost_per_call=.001)
                 left, right = parents[0], parents[1]
@@ -102,6 +161,7 @@ def run_mode(root: Path, mode: str) -> dict[str, object]:
 
 def main() -> int:
     root = Path(tempfile.mkdtemp(prefix="loom-rsi-m3-example-"))
+    print_rsi_model_mode(build_rsi_model([]))
     evidence = [run_mode(root, mode) for mode in ("reflective", "random", "crossover")]
     print(json.dumps(evidence, indent=2))
     print(f"evidence: {root}")
