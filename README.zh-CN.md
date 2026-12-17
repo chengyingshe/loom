@@ -50,7 +50,7 @@ LOOM_MODEL_API_KEY=sk-... uv run python examples/01_hello_agent.py
 
 ## 快速开始
 
-需要 Python 3.11 或更新。`loom-runtime` 0.0.5 已发布到 PyPI，可直接安装：
+需要 Python 3.11 或更新。`loom-runtime` 0.0.7 已发布到 PyPI，可直接安装：
 
 ```bash
 pip install loom-runtime
@@ -91,7 +91,7 @@ Examples 是可执行规格，先于框架实现编写：
 
 双语文档发布在 [LOOM 文档站](https://loom-community.github.io/docs/)，从[中文快速开始](https://loom-community.github.io/docs/zh/quickstart/)或 [English quickstart](https://loom-community.github.io/docs/quickstart/) 开始。
 
-当前发布版本：`loom-runtime` 0.0.5。评测报告见[外部 harness 结果](bench/EXTERNAL-RESULTS.md)和[对抗治理结果](bench/ADVERSARIAL-RESULTS.md)。
+当前发布版本：`loom-runtime` 0.0.7。评测报告见[外部 harness 结果](bench/EXTERNAL-RESULTS.md)和[对抗治理结果](bench/ADVERSARIAL-RESULTS.md)。
 
 ## 生态
 
@@ -107,11 +107,38 @@ Examples 是可执行规格，先于框架实现编写：
 - **P0 Core + Workflow** — 已完成：Example 1–3、崩溃恢复和 100 次 replay 检查均通过。
 - **P1 Harness + 扩展** — 已完成：预设、MCP/Skills、三级信任、深度研究和医疗 demo，以及人工确认发送验证。
 - **Studio** — 已完成：AST 导入、画布编排、脚本导出和往返示例。
-- **P3 发布** — `loom-runtime` 0.0.5 已发布到 PyPI，并完成预注册 harness 对比与对抗治理基准。
+- **P3 发布** — `loom-runtime` 0.0.7 已发布到 PyPI，并完成预注册 harness 对比与对抗治理基准。
 
 ## 参与贡献
 
 先读 [CONTRIBUTING.md](CONTRIBUTING.md)，跑通测试，并守住核心体量：新能力默认放 loop 之上的层，除非有 Example 证明它必须在里面。
+
+## 设计参考与致谢
+
+LOOM 是在研究优秀开源 Agent 项目如何解决同类问题之后从零设计的：借鉴思想，
+不复制代码。值得点名的师承：
+
+- [pi](https://github.com/badlogic/pi-mono)——骨架老师：极小 agent core、
+  扩展优先、append-only 轨迹日志、steering/follow-up 队列。LOOM 把 core
+  保持小也是同一个理由：读者应该能读完它，然后自己手写一个 harness。
+- [deepagents](https://github.com/langchain-ai/deepagents)——能力清单老师：
+  规划、文件系统记忆、子代理、上下文压缩/卸载作为 harness 中间件。LOOM 把
+  同一份清单实现为带治理的中间件，而不是在更大框架之上做组装。
+- [LangGraph](https://github.com/langchain-ai/langgraph)——workflow 状态的
+  checkpoint 与时间旅行；LOOM 在幂等恢复上走得更远（写意图无结果时绝不
+  静默重跑）。
+- [Dify](https://github.com/langgenius/dify)——可视化拖拽搭建工作流；LOOM
+  Studio 编辑的与代码 Builder 产出的是同一份 WorkflowSpec，画布是入口，
+  不是第二套运行时。
+- [smolagents](https://github.com/huggingface/smolagents) 与
+  [OpenAI Agents SDK](https://github.com/openai/openai-agents-python)——
+  证明小表面也能有能力；两者都在我们的
+  [外部 harness 对比](bench/EXTERNAL-RESULTS.md) 里。
+- 拥抱协议而非重复造轮子：工具用 [MCP](https://modelcontextprotocol.io/)，
+  经验打包用 Agent Skills（`SKILL.md`），模型适配用 OpenAI 官方 SDK。
+
+LOOM 的不同之处在治理层——这些项目把治理留给应用层，LOOM 把可重放 journal、
+代码强制的审批门禁、硬预算做成内核语义，而不是外挂。
 
 ## 许可证
 

@@ -146,12 +146,12 @@ External extensions are treated as untrusted and approval-gated. MCP description
 
 The bilingual documentation is published at [LOOM documentation](https://loom-community.github.io/docs/). Start with the [English quickstart](https://loom-community.github.io/docs/quickstart/) or [中文快速开始](https://loom-community.github.io/docs/zh/quickstart/).
 
-Current release: `loom-runtime` 0.0.5. Benchmark reports are [external harness results](bench/EXTERNAL-RESULTS.md) and [adversarial governance results](bench/ADVERSARIAL-RESULTS.md).
+Current release: `loom-runtime` 0.0.7. Benchmark reports are [external harness results](bench/EXTERNAL-RESULTS.md) and [adversarial governance results](bench/ADVERSARIAL-RESULTS.md).
 
 ## Ecosystem
 
 - [`loom-runtime`](https://pypi.org/project/loom-runtime/) — the minimal extensible runtime. Install with `pip install loom-runtime` and import it as `loom`.
-- [`loom-code`](https://github.com/loom-community/loom-code) — a governed Rust coding agent. The v0.1.0 GitHub Release has darwin-arm64 and linux-x64 artifacts; install packages are in development and are not published.
+- [`loom-code`](https://github.com/loom-community/loom-code) — a governed Rust coding agent. The v0.1.1 GitHub Release ships macOS (dmg), Windows (NSIS), and Linux (deb/tar.gz) install packages plus bare binaries with SHA256SUMS (unsigned, not notarized).
 - [`loom-agent`](https://github.com/loom-community/loom-agent) — a multi-endpoint personal agent with a LOOM governance kernel, currently in development.
 - [`docs`](https://loom-community.github.io/docs/) — the bilingual tutorial site for the ecosystem.
 
@@ -167,6 +167,39 @@ Design documents (Chinese) live in [`docs/design/`](docs/design/): PRD, complete
 ## Contributing
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md), run the test suite, and keep the core small: new capability belongs in a layer above the loop unless an Example proves it must be inside.
+
+## Influences and references
+
+LOOM was designed from scratch after studying how excellent open-source agent
+projects solve the same problems. It borrows ideas, not code; the debts worth
+naming:
+
+- [pi](https://github.com/badlogic/pi-mono) — the skeleton teacher: a tiny
+  agent core, extension-first design, append-only trajectory logs, and
+  steering/follow-up queues. LOOM keeps the core small for the same reason:
+  a reader should be able to read it, then write their own harness.
+- [deepagents](https://github.com/langchain-ai/deepagents) — the capability
+  checklist teacher: planning, filesystem memory, subagents, and context
+  summarization/offloading as harness middleware. LOOM implements the same
+  checklist as governed middleware instead of an assembler over a larger
+  framework.
+- [LangGraph](https://github.com/langchain-ai/langgraph) — checkpointing and
+  time-travel for workflow state; LOOM pushes further on idempotent recovery
+  (a write intent without an outcome never silently re-runs).
+- [Dify](https://github.com/langgenius/dify) — visual drag-and-drop workflow
+  building; LOOM Studio edits the same WorkflowSpec the code Builder produces,
+  so the canvas is an entrance, not a second runtime.
+- [smolagents](https://github.com/huggingface/smolagents) and the
+  [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) —
+  proof that a small surface can stay capable; both appear in our
+  [external harness benchmark](bench/EXTERNAL-RESULTS.md).
+- Protocols over reinvention: [MCP](https://modelcontextprotocol.io/) for
+  tools, Agent Skills (`SKILL.md`) for packaged know-how, and the official
+  OpenAI SDK for the model adapter.
+
+Where LOOM differs is the governance layer those projects leave to the
+application: replayable journals, code-enforced approval gates, and hard
+budgets as kernel semantics rather than add-ons.
 
 ## License
 
