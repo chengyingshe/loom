@@ -33,9 +33,11 @@ async def main() -> None:
     model = build_model()
     print_model_mode(model)
     agent = simple_agent(
-        model=model, tools=[search], budget=Budget(tokens=20_000, steps=10)
+        model=model, tools=[search], budget=Budget(tokens=100_000, steps=10)
     )
-    result = await agent.run("查一下 LOOM 框架的设计要点")
+    result = await agent.run(
+        "Use the search tool exactly once to look up LOOM, then summarize the result."
+    )
     print(result.output)
     print(result.usage)
 
