@@ -117,10 +117,12 @@ class FilesystemMiddleware:
         if isinstance(self.fs, VirtualFileSystem):
             path = ".loom/memory.md"
             return {"path": path, "content": self.fs.read(path) if self.fs.exists(path) else "", "truncated": False}
-        return self.fs.read(".loom/memory.md") if self.fs.exists(".loom/memory.md") else {"path": ".loom/memory.md", "content": "", "truncated": False}
+        result: Any = self.fs.read(".loom/memory.md") if self.fs.exists(".loom/memory.md") else None
+        return result if result is not None else {"path": ".loom/memory.md", "content": "", "truncated": False}
 
     def write_memory(self, content: str) -> dict[str, Any]:
-        return self.fs.write(".loom/memory.md", content)
+        result: dict[str, Any] = self.fs.write(".loom/memory.md", content) or {}
+        return result
 
     def _read_text(self, path: str) -> str:
         if isinstance(self.fs, VirtualFileSystem):

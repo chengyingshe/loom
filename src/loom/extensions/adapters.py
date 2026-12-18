@@ -33,7 +33,7 @@ def extension_to_tool(extension: Extension | Skill, *, loader: SkillLoader | Non
                     schema={"type": "object", "properties": {"args": {"type": "array"}},
                             "required": []})
 
-    async def invoke(**kwargs: Any) -> Any:
+    async def invoke_extension(**kwargs: Any) -> Any:
         if hasattr(extension.value, "client") and hasattr(extension.value, "name"):
             value = await extension.value.client.call(
                 extension.value.name, kwargs, pinned_hash=extension.description_hash
@@ -46,7 +46,7 @@ def extension_to_tool(extension: Extension | Skill, *, loader: SkillLoader | Non
         return value
 
     return Tool(f"mcp:{extension.source or 'server'}/{extension.name}", extension.description,
-                invoke, side_effect="external", requires_approval=extension.requires_approval,
+                invoke_extension, side_effect="external", requires_approval=extension.requires_approval,
                 schema=extension.schema or {"type": "object", "properties": {}, "required": []})
 
 
