@@ -36,14 +36,17 @@ class UsageLedger:
         # intentionally bookkeeping-only: a completed tool must never be
         # mistaken for a hard timeout discovered after its side effects.
         self.tool_started.pop(tool_name, None)
-    def reserve_step(self, tool_name: str | None = None) -> None:
+    def reserve_step(self, tool_name: str | None = None, max_calls: int | None = None) -> None:
         # Check before consuming the reservation: a rejected call never becomes
         # an extra unit of usage, while the call already in flight may be one
         # unit over a token/cost budget and is settled after it returns.
         if self.budget.steps is not None and self.steps >= self.budget.steps:
             from .errors import BudgetExceeded
             raise BudgetExceeded(StopReason(code="steps_exceeded", message="step budget exceeded"))
-        if tool_name and self.budget.per_tool is not None and self.tool_calls.get(tool_name, 0) >= self.budget.per_tool:
+        # Effective per-tool cap is the tighter of the caller budget
+        # (Budget.per_tool) and the tool contract (Tool.max_calls).
+        caps = [c for c in (self.budget.per_tool, max_calls) if c is not None]
+        if tool_name and caps and self.tool_calls.get(tool_name, 0) >= min(caps):
             from .errors import BudgetExceeded
             raise BudgetExceeded(StopReason(code="tool_calls_exceeded", message=f"tool budget exceeded: {tool_name}"))
         self.steps += 1

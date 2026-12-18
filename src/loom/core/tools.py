@@ -21,6 +21,8 @@ class Tool:
     def __post_init__(self):
         if self.concurrency not in {"parallel", "serial", "exclusive"}:
             raise ValueError("concurrency must be parallel, serial, or exclusive")
+        if self.max_calls is not None and self.max_calls < 1:
+            raise ValueError("max_calls must be at least 1")
 
     def validate_args(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Validate and normalize arguments before policy or execution.

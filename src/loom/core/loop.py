@@ -469,7 +469,7 @@ class AgentLoop:
 
     async def _execute(self, items: list[DeferredToolRequest]) -> list[Any]:
         async def one(item: DeferredToolRequest) -> Any:
-            self.ledger.reserve_step(item.name)
+            self.ledger.reserve_step(item.name, self.registry.get(item.name).max_calls)
             call_id = _call_id(item.name, item.validated_args)
             prior = self.journal.outcome_for(call_id)
             if prior is not None:

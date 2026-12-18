@@ -339,3 +339,60 @@ def test_signed_token_accepts_valid_payload_and_rejects_tampering():
     assert not journal.verify_token(token.replace("run-1", "run-2"))
     assert not journal.verify_token(token + "x")
     assert not journal.verify_token("not-a-signed-token")
+
+
+def test_tool_contract_max_calls_is_enforced_without_budget():
+    async def run():
+        calls = []
+
+        @tool(max_calls=1)
+        async def ping(value: str) -> str:
+            calls.append(value)
+            return value
+
+        agent = simple_agent(
+            model=ScriptedModel([
+                {"tool_call": {"name": "ping", "arguments": {"value": "one"}}},
+                {"tool_call": {"name": "ping", "arguments": {"value": "two"}}},
+            ]),
+            tools=[ping],
+        )
+        result = await agent.run("ping twice")
+        assert result.stop_reason.code == "tool_calls_exceeded"
+        assert calls == ["one"]
+
+    asyncio.run(run())
+
+
+def test_tool_contract_max_calls_tighter_than_budget_wins():
+    async def run():
+        calls = []
+
+        @tool(max_calls=2)
+        async def ping(value: str) -> str:
+            calls.append(value)
+            return value
+
+        agent = simple_agent(
+            model=ScriptedModel([
+                {"tool_call": {"name": "ping", "arguments": {"value": "one"}}},
+                {"tool_call": {"name": "ping", "arguments": {"value": "two"}}},
+                {"tool_call": {"name": "ping", "arguments": {"value": "three"}}},
+            ]),
+            tools=[ping],
+            budget=Budget(per_tool=5),
+        )
+        result = await agent.run("ping thrice")
+        assert result.stop_reason.code == "tool_calls_exceeded"
+        assert calls == ["one", "two"]
+
+    asyncio.run(run())
+
+
+def test_tool_contract_max_calls_must_be_positive():
+    import pytest
+
+    with pytest.raises(ValueError, match="max_calls"):
+        @tool(max_calls=0)
+        async def ping(value: str) -> str:
+            return value

@@ -2,6 +2,11 @@
 
 All notable changes to LOOM are documented here.
 
+## Unreleased
+- Enforce Tool.max_calls in the core loop: the effective per-tool cap is the
+  tighter of Budget.per_tool and the tool contract max_calls, stopping with
+  tool_calls_exceeded. max_calls must be at least 1.
+
 ## 0.0.7 — 2026-12-16
 - Add MCP/Skills extensions: MCP client (stdio/HTTP) and approval-gated server,
   three-tier skill trust with hash pinning, and harness mounting via
